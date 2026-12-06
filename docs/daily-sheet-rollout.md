@@ -1,6 +1,6 @@
 # Daily ingredient sheet
 
-The usage, stock, daily totals, purchase, dashboard and monthly report screens share the hostel's three-block paper layout. Each label shows Telugu first and English in parentheses underneath. The application no longer divides ingredients by category. Existing categories remain in the database solely for compatibility; no ingredients or history are deleted.
+The usage, stock, daily totals, purchase-entry, dashboard and monthly report screens share the hostel's three-block paper layout. Each label shows Telugu first and English in parentheses underneath. The application no longer divides ingredients by category. Existing categories remain in the database solely for compatibility; no ingredients or history are deleted.
 
 The printed order contains 69 slots and 68 distinct ingredients because cumin appears twice. Both cumin cells bind to one ingredient ID, so typing in either cell updates both and saving deducts the ingredient once. A scan containing two separately written cumin quantities sums those quantities. No extra rows are appended. Only printed ingredients are available for new entries. Tasting salt, onions, potatoes, Dalda, the printed Black Pepper row, Harmoni atta and sago remain visible but untracked with blank quantity cells. The separate whole-pepper (మిరియాలు) row remains tracked. Existing IDs and balances are preserved. If a printed ingredient has no matching database entry, the stock screen lets an editor click the ingredient name to register that printed slot; it starts at zero stock. Off-sheet or excluded OCR items cannot fill or save a quantity; they require explicit removal in scan review.
 
@@ -22,3 +22,5 @@ A save updates the ledger, balances, audit log and summary in one database trans
 - `npx playwright install chromium` then `npm run test:ui` — builds the app and exercises desktop/mobile views, OCR-to-table fill, failed save/retry, purchases, history, monthly reports, and printing. All Supabase and Gemini requests use isolated fixtures; no production service is contacted. `CHROMIUM_PATH` can select an existing Chromium binary. Screenshots/PDF go to `/tmp/mess-sheet-browser` by default (`UI_OUTPUT_DIR` overrides this).
 
 Live Gemini recognition accuracy on the physical sheet requires a configured API key and an actual scan. Automated OCR checks verify parsing and the complete autofill path using controlled responses, including `5+14`, `300 g`, unreadable quantities and extra remarks items.
+
+The Purchase Register history screen retains its original category tabs, grouped/individual views, filters, invoice details and export controls. The daily-sheet layout remains on the other quantity screens.
