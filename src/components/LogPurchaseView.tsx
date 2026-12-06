@@ -1,251 +1,513 @@
-import { trackedSheetIngredients } from '../lib/dailySheet';
 import React, { useRef, useState } from 'react';
-import { Camera, RotateCcw, Save } from 'lucide-react';
+import { motion } from 'motion/react';
+import { PlusCircle, Trash2, Plus, Sparkles, ScanText, RotateCcw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { IngredientSheet } from './IngredientSheet';
+import { SearchableIngredientSelect } from './SearchableIngredientSelect';
 import { ScanBillModal } from './ScanBillModal';
-import { IngredientNameDisplay } from '../lib/ingredientDisplay';
 import {
-  draftToQuantity,
-  formatMoney,
+  ingredientUnits,
   isValidDate,
   localDate,
-  parseQuantity,
-  scannedUsageToDrafts,
-  type QuantityDraft,
+  toBaseQuantity,
+  trackedSheetIngredients,
 } from '../lib/dailySheet';
 
+interface PurchaseRow {
+  id: string;
+  ingredientId: string;
+  quantity: string;
+  unit: string;
+  totalCost: string;
+}
+
+const createEmptyRow = (): PurchaseRow => ({
+  id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  ingredientId: '',
+  quantity: '',
+  unit: '',
+  totalCost: '',
+});
+
 export function LogPurchaseView() {
-  const { ingredients: allIngredients, logPurchaseBatch, hasStockEditAccess, showToast } = useApp();
-  const ingredients = trackedSheetIngredients(allIngredients);
-  const [date, setDate] = useState(localDate());
+  const {
+    ingredients: allIngredients,
+    logPurchaseBatch,
+    hasStockEditAccess,
+    accessLevel,
+    showToast,
+  } = useApp();
+
+  const groceryIngredients = trackedSheetIngredients(allIngredients).filter((i) => i.active);
+  const todayStr = localDate();
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [usageDate, setUsageDate] = useState(todayStr);
   const [vendor, setVendor] = useState('');
-  const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>({});
-  const [costs, setCosts] = useState<Record<string, string>>({});
-  const [scannedIds, setScannedIds] = useState<string[]>([]);
-  const [search, setSearch] = useState('');
-  const [scanOpen, setScanOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  const active = ingredients.filter((i) => i.active);
-  const errors: Record<string, string> = {};
-  const items = Object.entries(drafts).flatMap(([id, draft]) => {
-    const ing = ingredients.find((i) => i.ingredient_id === id);
-    if (!ing) {
-      errors[id] = 'Ingredient no longer available';
-      return [];
-    }
-    const quantity = draftToQuantity(draft as QuantityDraft, ing.unit);
-    if (quantity == null) {
-      errors[id] = 'Check quantity (g/ml: 0–999)';
-      return [];
-    }
-    if (!quantity) return [];
-    if (!ing.active) errors[id] = 'Ingredient is inactive';
-    return [{ ingredientId: id, quantity, totalCost: parseQuantity(costs[id]) }];
-  });
-  const total = items.reduce((sum, item) => sum + (item.totalCost || 0), 0);
-  const applyScan = (data: {
+  const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [rows, setRows] = useState<PurchaseRow[]>([createEmptyRow()]);
+
+  const hasUnsavedInput = rows.some(
+    (r) => r.ingredientId || r.quantity.trim() || r.totalCost.trim(),
+  );
+
+  const handleApplyScannedBill = (data: {
     vendor?: string;
     usageDate?: string;
-    items: { ingredientId: string; quantity: string; unit: string; totalCost: string }[];
+    items: {
+      ingredientId: string;
+      quantity: string;
+      unit: string;
+      totalCost: string;
+    }[];
   }) => {
-    const result = scannedUsageToDrafts(data.items, active);
-    if (result.errors.length) {
-      showToast(`Check quantity or unit for: ${result.errors.join(', ')}`, true);
-      return false;
-    }
-    const nextCosts: Record<string, string> = {};
-    for (const item of data.items) {
-      const cost = parseQuantity(item.totalCost);
-      if (cost == null) {
-        showToast('Correct every scanned line cost before applying.', true);
-        return false;
-      }
-      nextCosts[item.ingredientId] = String(
-        Math.round((Number(nextCosts[item.ingredientId] || 0) + cost) * 100) / 100,
-      );
-    }
     if (
-      Object.keys(drafts).length &&
-      !window.confirm('Replace this unsaved purchase sheet with the scanned bill?')
-    )
+      hasUnsavedInput &&
+      !window.confirm('Replace this unsaved purchase form with the scanned bill?')
+    ) {
       return false;
-    setDrafts(result.drafts);
-    setCosts(nextCosts);
-    setScannedIds(Object.keys(result.drafts));
-    if (data.vendor) setVendor(data.vendor);
-    if (data.usageDate) setDate(data.usageDate);
-    showToast('Bill quantities filled. Review quantities and costs before saving.');
+    }
+
+    if (data.vendor) {
+      setVendor(data.vendor);
+    }
+    if (data.usageDate && isValidDate(data.usageDate) && data.usageDate <= todayStr) {
+      setUsageDate(data.usageDate);
+    }
+    if (data.items.length > 0) {
+      const mappedRows: PurchaseRow[] = data.items.map((it, idx) => ({
+        id: `ocr-${idx}-${Date.now()}`,
+        ingredientId: it.ingredientId,
+        quantity: it.quantity,
+        unit: it.unit,
+        totalCost: it.totalCost,
+      }));
+      setRows(mappedRows);
+      showToast(`Loaded ${mappedRows.length} line items from bill. Please review.`);
+    }
     return true;
   };
-  const save = async (e: React.FormEvent) => {
+
+  const addRow = () => {
+    setRows((prev) => [...prev, createEmptyRow()]);
+  };
+
+  const removeRow = (id: string) => {
+    if (rows.length > 1) {
+      setRows((prev) => prev.filter((r) => r.id !== id));
+    }
+  };
+
+  const updateRow = (id: string, field: keyof PurchaseRow, value: string) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.id !== id) return r;
+        if (field === 'ingredientId') {
+          const selected = groceryIngredients.find((i) => i.ingredient_id === value);
+          return {
+            ...r,
+            ingredientId: value,
+            unit: selected ? selected.unit : '',
+          };
+        }
+        return { ...r, [field]: value };
+      }),
+    );
+  };
+
+  const handleClear = () => {
+    if (
+      !hasUnsavedInput ||
+      window.confirm('Clear all entered items in this unsaved purchase form?')
+    ) {
+      setRows([createEmptyRow()]);
+      setVendor('');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingRef.current || !hasStockEditAccess) return;
-    if (!isValidDate(date) || date > localDate()) {
-      showToast('Choose a valid purchase date.', true);
+    if (submittingRef.current || !hasStockEditAccess) return;
+
+    if (!isValidDate(usageDate) || usageDate > localDate()) {
+      showToast('Please select a valid purchase date.', true);
       return;
     }
-    if (!items.length || Object.keys(errors).length || items.some((i) => i.totalCost == null)) {
-      showToast('Enter quantities and a total cost for every selected ingredient.', true);
-      return;
+
+    const itemsToLog = [];
+    for (const row of rows) {
+      if (!row.ingredientId) {
+        showToast('Please select an ingredient for all rows', true);
+        return;
+      }
+      const ing = groceryIngredients.find((i) => i.ingredient_id === row.ingredientId);
+      if (!ing) {
+        showToast('Selected ingredient is missing or inactive.', true);
+        return;
+      }
+
+      const qtyNum = Number(row.quantity);
+      if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+        showToast(`Quantity is required for ${ing.name}`, true);
+        return;
+      }
+
+      const effectiveUnit = row.unit || ing.unit;
+      const baseQty = toBaseQuantity(qtyNum, effectiveUnit, ing);
+      if (baseQty == null || baseQty <= 0) {
+        showToast(`Choose a convertible unit for ${ing.name}`, true);
+        return;
+      }
+
+      const costNum = Number(row.totalCost);
+      if (row.totalCost.trim() === '' || !Number.isFinite(costNum) || costNum < 0) {
+        showToast(`Please enter a valid total cost for ${ing.name}`, true);
+        return;
+      }
+
+      const isPackaging = effectiveUnit.trim().toLowerCase() !== ing.unit.trim().toLowerCase();
+      itemsToLog.push({
+        ingredientId: row.ingredientId,
+        quantity: baseQty,
+        totalCost: Math.round(costNum * 100) / 100,
+        enteredQuantity: isPackaging ? qtyNum : null,
+        enteredUnit: isPackaging ? effectiveUnit : null,
+      });
     }
-    savingRef.current = true;
-    setSaving(true);
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
     try {
-      if (
-        await logPurchaseBatch({
-          items: items.map((i) => ({ ...i, totalCost: i.totalCost! })),
-          usageDate: date,
-          vendor,
-        })
-      ) {
-        setDrafts({});
-        setCosts({});
-        setScannedIds([]);
+      const success = await logPurchaseBatch({
+        items: itemsToLog,
+        usageDate,
+        vendor: vendor.trim() || undefined,
+      });
+      if (success) {
+        setRows([createEmptyRow()]);
         setVendor('');
       }
     } finally {
-      savingRef.current = false;
-      setSaving(false);
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
+
+  const dateHint =
+    accessLevel === 'grace'
+      ? "You're in your 15-day grace window — entries logged here will be recorded with grace-period audit markings."
+      : 'Defaults to today. Coordinators can backdate within their designated duty month.';
+
+  const grandTotal = rows.reduce((acc, row) => acc + (parseFloat(row.totalCost) || 0), 0);
+
   return (
-    <div className="space-y-5">
-      <div className="sheet-page-heading">
-        <div>
-          <p>MESS REGISTER · STOCK RECEIPTS</p>
-          <h2>Log Purchase</h2>
-          <span>
-            Enter received quantities in the sheet, then add each ingredient’s total bill amount.
-          </span>
-        </div>
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -8 }}
+      transition={{ duration: 0.25 }}
+      className="max-w-4xl mx-auto space-y-6"
+    >
+      {/* Page Header */}
+      <div className="border-b border-[#e5e0d5] pb-4">
+        <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#193d2c] font-bold block mb-1">
+          Stock Receiving &middot; Physical Ledger
+        </span>
+        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#131715]">
+          Log Bulk Purchases
+        </h2>
+        <p className="text-sm text-[#59635e] mt-1">
+          Record batch ingredient purchases with automatic unit conversion to base stock.
+        </p>
       </div>
-      <form className="space-y-4" onSubmit={save}>
-        <div className="sheet-toolbar">
-          <label>
-            Date
-            <input
-              type="date"
-              required
-              max={localDate()}
-              value={date}
-              disabled={saving}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </label>
-          <label className="grow">
-            Vendor
-            <input
-              value={vendor}
-              disabled={saving}
-              onChange={(e) => setVendor(e.target.value)}
-              placeholder="Vendor name (optional)"
-            />
-          </label>
-          <label className="grow">
-            Find ingredient
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="తెలుగు / English"
-            />
-          </label>
-          <button
-            className="sheet-button primary"
-            type="button"
-            disabled={saving || !hasStockEditAccess}
-            onClick={() => setScanOpen(true)}
-          >
-            <Camera size={16} />
-            Scan bill
-          </button>
-        </div>
-        <IngredientSheet
-          ingredients={ingredients}
-          title="Purchase Quantity Sheet"
-          quantityLabel="Quantity received"
-          mode="entry"
-          date={date}
-          drafts={drafts}
-          onQuantityChange={(id, value) => setDrafts((prev) => ({ ...prev, [id]: value }))}
-          disabled={saving || !hasStockEditAccess}
-          errors={errors}
-          highlightedIds={scannedIds}
-          search={search}
-        />
-        {items.length > 0 && (
-          <section className="rounded border border-[#e5e0d5] bg-white p-4 space-y-3">
-            <h3 className="font-semibold">Bill amounts · including tax</h3>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((item) => {
-                const ing = ingredients.find((i) => i.ingredient_id === item.ingredientId)!;
-                return (
-                  <label
-                    key={item.ingredientId}
-                    className="flex items-center justify-between gap-3 border-b border-[#e5e0d5] pb-2"
-                  >
-                    <IngredientNameDisplay name={ing.name} nameTelugu={ing.name_telugu} />
+
+      {!hasStockEditAccess && (
+        <p className="sheet-notice">Your account has view-only access.</p>
+      )}
+
+      {/* Main Card */}
+      <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 sm:p-6 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+        <form id="purchase-form" onSubmit={handleSubmit} className="space-y-6">
+          {/* Top Form Row: Date and Vendor */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-5 border-b border-[#e5e0d5]">
+            <div>
+              <label
+                htmlFor="purchase-date"
+                className="block text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1"
+              >
+                Date of Purchase
+              </label>
+              <input
+                type="date"
+                id="purchase-date"
+                value={usageDate}
+                max={todayStr}
+                required
+                disabled={isSubmitting}
+                onChange={(e) => setUsageDate(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="purchase-vendor"
+                className="block text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1"
+              >
+                Vendor (Optional)
+              </label>
+              <input
+                type="text"
+                id="purchase-vendor"
+                placeholder="e.g. Sri Venkateswara Rice Mill / Wholesale Traders"
+                value={vendor}
+                disabled={isSubmitting}
+                onChange={(e) => setVendor(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {/* OCR Bill Scan Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:p-3.5 bg-[#fafbf9] border border-[#e5e0d5] rounded-sm">
+              <div className="flex items-start sm:items-center gap-2.5">
+                <div className="p-2 rounded-sm bg-[#e6f0ea] text-[#193d2c] shrink-0 mt-0.5 sm:mt-0">
+                  <ScanText size={18} />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <span className="text-xs font-bold text-[#131715]">
+                      Auto-Fill from Bill / Invoice (Gemini AI OCR)
+                    </span>
+                    <span className="text-[10px] font-mono-fig px-1.5 py-0.5 rounded bg-[#e6f0ea] text-[#193d2c] font-semibold border border-[#193d2c]/20">
+                      Bill OCR
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#59635e] mt-0.5">
+                    Upload photo or PDF of your wholesale invoice. AI will extract items, quantities, and units for review.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                id="scan-purchase-bill-btn"
+                disabled={isSubmitting || !hasStockEditAccess}
+                onClick={() => setIsScanModalOpen(true)}
+                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-xs font-semibold rounded-sm bg-[#193d2c] text-[#f7f9f7] hover:bg-[#112a1f] transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0 touch-manipulation disabled:opacity-40"
+              >
+                <Sparkles size={14} className="text-[#a3e635]" />
+                <span>Scan Bill / Auto-Fill</span>
+              </button>
+            </div>
+
+            <div className="hidden sm:grid grid-cols-12 gap-3 px-2">
+              <div className="col-span-5 text-[11px] font-semibold text-[#59635e] uppercase tracking-wider">
+                Ingredient
+              </div>
+              <div className="col-span-4 text-[11px] font-semibold text-[#59635e] uppercase tracking-wider">
+                Quantity &amp; Unit
+              </div>
+              <div className="col-span-2 text-[11px] font-semibold text-[#59635e] uppercase tracking-wider">
+                Total Cost (₹)
+              </div>
+              <div className="col-span-1"></div>
+            </div>
+
+            {rows.map((row, idx) => {
+              const selectedIng = groceryIngredients.find((i) => i.ingredient_id === row.ingredientId);
+              const unitOptions = selectedIng
+                ? Array.from(new Set([...ingredientUnits(selectedIng), ...(row.unit ? [row.unit] : [])]))
+                : [];
+              const activeUnit = row.unit || (selectedIng ? selectedIng.unit : '');
+              const enteredQtyNum = Number(row.quantity);
+              const calculatedBaseQty =
+                selectedIng && Number.isFinite(enteredQtyNum) && enteredQtyNum > 0
+                  ? toBaseQuantity(enteredQtyNum, activeUnit, selectedIng)
+                  : null;
+              const isConverted =
+                selectedIng &&
+                calculatedBaseQty !== null &&
+                activeUnit.trim().toLowerCase() !== selectedIng.unit.trim().toLowerCase();
+              const costNum = Number(row.totalCost);
+              const calculatedBaseRate =
+                calculatedBaseQty && calculatedBaseQty > 0 && Number.isFinite(costNum) && costNum > 0
+                  ? (costNum / calculatedBaseQty).toFixed(2)
+                  : null;
+
+              return (
+                <div
+                  key={row.id}
+                  data-purchase-row={idx}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start bg-[#fcfbf9] sm:bg-transparent p-3 sm:p-0 border sm:border-0 border-[#e5e0d5] rounded-sm relative group"
+                >
+                  <div className="sm:col-span-5">
+                    <label className="block sm:hidden text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1">
+                      Ingredient
+                    </label>
+                    <SearchableIngredientSelect
+                      id={`purchase-ing-${idx}`}
+                      ingredients={groceryIngredients}
+                      value={row.ingredientId}
+                      required
+                      placeholder="Search ingredient (rice, dal, oil, Telugu...)"
+                      onChange={(id) => updateRow(row.id, 'ingredientId', id)}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label className="block sm:hidden text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1">
+                      Quantity &amp; Unit
+                    </label>
+                    <div className="flex gap-2">
+                      <div className="flex-1 relative">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.001"
+                          required
+                          disabled={isSubmitting}
+                          aria-label={`Row ${idx + 1} quantity`}
+                          placeholder={selectedIng ? 'e.g. 2' : 'Qty'}
+                          value={row.quantity}
+                          onChange={(e) => updateRow(row.id, 'quantity', e.target.value)}
+                          className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+                        />
+                      </div>
+
+                      <div className="w-28 sm:w-36">
+                        <select
+                          aria-label={`Row ${idx + 1} unit`}
+                          value={activeUnit}
+                          disabled={isSubmitting || !selectedIng}
+                          onChange={(e) => updateRow(row.id, 'unit', e.target.value)}
+                          className="w-full px-2 py-2 text-xs bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c] font-medium"
+                        >
+                          {selectedIng ? (
+                            unitOptions.map((u) => {
+                              const conv = selectedIng.conversions?.find((c) => c.unit_name === u);
+                              return (
+                                <option key={u} value={u}>
+                                  {u === selectedIng.unit
+                                    ? `${u} (Base)`
+                                    : conv
+                                      ? `${u} (×${conv.multiplier})`
+                                      : u}
+                                </option>
+                              );
+                            })
+                          ) : (
+                            <option value="">Unit</option>
+                          )}
+                        </select>
+                      </div>
+                    </div>
+
+                    {selectedIng && isConverted && calculatedBaseQty !== null && (
+                      <div className="mt-1 flex items-center justify-between text-[11px] font-mono-fig text-[#193d2c] bg-[#eef3f0] px-2 py-0.5 rounded-sm border border-[#193d2c]/20">
+                        <span>
+                          = <strong>{calculatedBaseQty} {selectedIng.unit}</strong> stock
+                        </span>
+                        {calculatedBaseRate && (
+                          <span className="text-[#59635e] text-[10px]">
+                            ₹{calculatedBaseRate}/{selectedIng.unit}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block sm:hidden text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1">
+                      Total Cost (₹)
+                    </label>
                     <input
-                      className="sheet-input w-28"
-                      aria-label={`${ing.name} total cost`}
                       type="number"
                       step="0.01"
                       min="0"
                       required
-                      placeholder="₹ amount"
-                      disabled={saving}
-                      value={costs[item.ingredientId] ?? ''}
-                      onChange={(e) =>
-                        setCosts((prev) => ({ ...prev, [item.ingredientId]: e.target.value }))
-                      }
+                      disabled={isSubmitting}
+                      aria-label={`Row ${idx + 1} total cost`}
+                      placeholder="e.g. 2400"
+                      value={row.totalCost}
+                      onChange={(e) => updateRow(row.id, 'totalCost', e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
                     />
-                  </label>
-                );
-              })}
+                  </div>
+
+                  <div className="sm:col-span-1 flex justify-end sm:pt-1">
+                    {rows.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => removeRow(row.id)}
+                        className="p-2 sm:p-1.5 text-[#8b948f] hover:text-[#942426] hover:bg-[#faeaea] rounded-sm transition-colors cursor-pointer touch-manipulation"
+                        title="Remove row"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 pt-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={addRow}
+                  className="flex-1 sm:flex-none justify-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-[#193d2c] bg-[#eef3f0] hover:bg-[#dfebe3] rounded-sm transition-colors flex items-center gap-1.5 cursor-pointer touch-manipulation"
+                >
+                  <Plus size={14} /> Add Another Ingredient
+                </button>
+                {hasUnsavedInput && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleClear}
+                    className="justify-center px-3 py-2 sm:py-1.5 text-xs font-semibold text-[#59635e] bg-[#f7f6f2] hover:bg-[#eceae2] border border-[#e5e0d5] rounded-sm transition-colors flex items-center gap-1.5 cursor-pointer touch-manipulation"
+                  >
+                    <RotateCcw size={13} /> Clear
+                  </button>
+                )}
+              </div>
+
+              <div className="text-right flex items-center justify-between sm:justify-end">
+                <span className="text-xs text-[#59635e] uppercase tracking-wider font-semibold mr-3">
+                  Total Bill:
+                </span>
+                <span className="font-mono-fig text-xl font-bold text-[#193d2c]">
+                  ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
             </div>
-          </section>
-        )}
-        <div className="sheet-save-bar">
-          <div>
-            <strong>{items.length} ingredients received</strong>
-            <span>Total bill {formatMoney(total)}</span>
           </div>
-          <div className="flex gap-2">
+
+          {/* Form Actions */}
+          <div className="pt-4 border-t border-[#e5e0d5]">
+            <p className="text-[12px] text-[#59635e] italic mb-3">{dateHint}</p>
             <button
-              type="button"
-              className="sheet-button"
-              disabled={saving}
-              onClick={() => {
-                if (window.confirm('Clear the quantities and costs in this unsaved sheet?')) {
-                  setDrafts({});
-                  setCosts({});
-                  setScannedIds([]);
-                }
-              }}
+              type="submit"
+              id="purchase-submit-btn"
+              disabled={isSubmitting || !hasStockEditAccess}
+              className="w-full py-3.5 sm:py-3 px-4 rounded-sm bg-[#193d2c] text-[#f7f9f7] font-semibold text-sm hover:bg-[#112a1f] active:scale-[0.99] transition-all shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer touch-manipulation"
             >
-              <RotateCcw size={15} />
-              Clear
-            </button>
-            <button
-              className="sheet-button primary"
-              disabled={
-                saving || !hasStockEditAccess || !items.length || !!Object.keys(errors).length
-              }
-            >
-              <Save size={16} />
-              {saving ? 'Saving…' : 'Save Purchase'}
+              <PlusCircle size={16} />
+              <span>{isSubmitting ? 'Saving Purchase...' : 'Save Purchase'}</span>
             </button>
           </div>
-        </div>
-      </form>
+        </form>
+      </div>
+
+      {/* OCR Scan Bill Modal */}
       <ScanBillModal
-        isOpen={scanOpen}
-        onClose={() => setScanOpen(false)}
-        ingredients={active}
-        onApply={applyScan}
+        isOpen={isScanModalOpen}
+        onClose={() => setIsScanModalOpen(false)}
+        onApply={handleApplyScannedBill}
+        ingredients={groceryIngredients}
       />
-    </div>
+    </motion.div>
   );
 }
