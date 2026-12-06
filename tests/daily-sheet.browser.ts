@@ -46,8 +46,8 @@ const ingredients = [
   })),
   {
     id: '00000000-0000-4000-8000-000000000100',
-    name: 'Ragi',
-    name_telugu: 'రాగులు',
+    name: 'Saffron',
+    name_telugu: 'కుంకుమపువ్వు',
     unit: 'kg',
     category: 'provisions',
     tracks_usage: true,
@@ -218,10 +218,12 @@ try {
   await page.goto(origin);
   await page.locator('#nav-btn-log-usage').click();
   await page.getByRole('heading', { name: 'Log Meal Usage', exact: true }).waitFor();
-  assert.equal(await page.locator('.sheet-table tbody tr').count(), 23);
-  assert.equal(await page.locator('.sheet-name').filter({hasText:'(Ragi)'}).count(),0);
+  assert.equal(await page.locator('.sheet-table tbody tr').count(), 24);
+  assert.equal(await page.locator('.sheet-name').filter({hasText:'(Saffron)'}).count(),0);
+  assert.equal(await page.locator('.sheet-name').filter({hasText:'(Ragi Flour)'}).count(),1);
+  assert(await page.getByLabel('Ragi Flour kg',{exact:true}).isEnabled());
   for(const name of ['Tasting Salt','Onions','Potatoes','Vanaspati','Black Pepper Powder','Harmoni Atta','Sago']) assert(await page.getByLabel(`${name} kg`,{exact:true}).isDisabled());
-  assert.equal(await page.locator('.sheet-table tbody .sheet-remarks').count(),23);
+  assert.equal(await page.locator('.sheet-table tbody .sheet-remarks').count(),24);
   assert.equal(await page.locator('.sheet-name small').first().textContent(), '(Turmeric)');
   assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
   await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('2');

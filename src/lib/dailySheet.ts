@@ -120,6 +120,7 @@ export const SHEET_COLUMNS: SheetItem[][] = [
     item('vermicelli', 'సేమియాలు', 'Vermicelli', 'semiya', 'సేమియా'),
     item('sago', 'సగ్గుబియ్యం', 'Sago', 'sabudana'),
     item('multigrain-flour', 'హార్మోని గోధుమపిండి', 'Harmoni Atta', 'harmoni atta', 'harmoni efresh atta', 'multigrain flour', 'multigrain atta'),
+    item('ragi-flour', 'రాగి పిండి', 'Ragi Flour', 'ragi', 'finger millet flour', 'రాగిపిండి', 'రాగులు'),
   ],
 ];
 export const SHEET_ITEMS = [...new Map(SHEET_COLUMNS.flat().map((i) => [i.key, i])).values()];
@@ -201,11 +202,17 @@ export function trackedSheetIngredients(ingredients: Ingredient[]): Ingredient[]
   }
   return [...bindings.values()];
 }
-export function buildSheetRows(ingredients: Ingredient[]): SheetSlot[][] {
-  const bindings = new Map(trackedSheetIngredients(ingredients).map(ing => [matchSheetItem(ing)!.key,ing]));
-  return Array.from({length:23},(_,row) => SHEET_COLUMNS.map((column,col) => ({
-    ...column[row],slotId:`sheet-${col}-${row}`,ingredient:bindings.get(column[row].key),
-  })));
+export function buildSheetRows(ingredients: Ingredient[]): (SheetSlot | undefined)[][] {
+  const bindings = new Map(trackedSheetIngredients(ingredients).map((ing) => [matchSheetItem(ing)!.key, ing]));
+  const rowCount = Math.max(...SHEET_COLUMNS.map((c) => c.length));
+  return Array.from({ length: rowCount }, (_, row) =>
+    SHEET_COLUMNS.map((column, col) => {
+      const entry = column[row];
+      return entry
+        ? { ...entry, slotId: `sheet-${col}-${row}`, ingredient: bindings.get(entry.key) }
+        : undefined;
+    }),
+  );
 }
 
 export function localDate(date = new Date()): string {

@@ -31,6 +31,17 @@ const items: Ingredient[] = [
     current_stock: 50,
     current_price: 50,
   },
+  {
+    ingredient_id: 'ragi',
+    name: 'Ragi Flour',
+    name_telugu: 'రాగి పిండి',
+    category: 'provisions',
+    unit: 'kg',
+    active: true,
+    tracks_usage: true,
+    current_stock: 25,
+    current_price: 48,
+  },
 ];
 const mockResponse = (value: unknown) =>
   vi.mocked(callGeminiVisionJson).mockResolvedValue(JSON.stringify(value));
@@ -60,12 +71,13 @@ describe('usage sheet OCR adapter', () => {
     expect(prompt).toContain('Only extract rows with a handwritten quantity');
     expect(prompt).toContain('Tea Powder');
   });
-  it('keeps unreadable quantities and extra remarks items for correction', async () => {
+  it('keeps unreadable quantities and extra remarks items for correction while matching Ragi Flour', async () => {
     mockResponse({
       usage_date: '2026-02-30',
       items: [
         { raw_name: 'Gram Flour', matched_ingredient_id: 'gram', quantity: null, confidence: 0.2 },
-        { raw_name: 'Ragi', quantity: 3, unit: 'kg', confidence: 0.9 },
+        { raw_name: 'Saffron', quantity: 3, unit: 'kg', confidence: 0.9 },
+        { raw_name: 'Ragi', quantity: 3, unit: 'kg', confidence: 0.95 },
       ],
     });
     const result = await scanMealUsageSheet(new Blob(), items);
@@ -73,5 +85,7 @@ describe('usage sheet OCR adapter', () => {
     expect(result.items[0].quantity).toBe(0);
     expect(result.items[0].confidence).toBe(0);
     expect(result.items[1].matched_ingredient_id).toBe('');
+    expect(result.items[2].matched_ingredient_id).toBe('ragi');
+    expect(result.items[2].quantity).toBe(3);
   });
 });

@@ -150,6 +150,21 @@ export const INITIAL_INGREDIENTS: Ingredient[] = [
     current_stock: 12,
     current_price: 580,
   },
+  {
+    ingredient_id: 'ing-9',
+    name: 'Ragi Flour',
+    name_telugu: 'రాగి పిండి',
+    category: 'provisions',
+    unit: 'kg',
+    tracks_usage: true,
+    active: true,
+    current_stock: 25,
+    current_price: 48,
+    conversions: [
+      { id: 'c-20', unit_name: '25 kg Bag', multiplier: 25 },
+      { id: 'c-21', unit_name: '1 kg Packet', multiplier: 1 },
+    ],
+  },
 ];
 
 export function getInitialTransactions(): StockTransaction[] {

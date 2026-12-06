@@ -186,5 +186,6 @@ values
     ('Fresh Tomatoes', 'టమాటాలు', 'perishable', 'kg', true, true, 28.00, 32.00),
     ('Nasik Red Onions', 'ఉల్లిపాయలు', 'perishable', 'kg', true, true, 55.00, 38.00),
     ('Fresh Potatoes (Aloo)', 'బంగాళాదుంపలు', 'perishable', 'kg', true, true, 40.00, 28.00),
-    ('Malai Paneer Block', 'పన్నీర్', 'perishable', 'kg', true, true, 12.00, 340.00)
+    ('Malai Paneer Block', 'పన్నీర్', 'perishable', 'kg', true, true, 12.00, 340.00),
+    ('Ragi Flour', 'రాగి పిండి', 'provisions', 'kg', true, true, 25.00, 48.00)
 on conflict do nothing;

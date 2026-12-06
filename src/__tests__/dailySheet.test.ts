@@ -28,8 +28,8 @@ const ingredient = (name: string, id = name): Ingredient => ({
 });
 
 describe('printed daily sheet', () => {
-  it('keeps three 23-row blocks with Telugu and English labels', () => {
-    expect(SHEET_COLUMNS.map((c) => c.length)).toEqual([23, 23, 23]);
+  it('keeps three ingredient blocks (23, 23, 24 rows) with Telugu and English labels', () => {
+    expect(SHEET_COLUMNS.map((c) => c.length)).toEqual([23, 23, 24]);
     expect(SHEET_COLUMNS.map((c) => c[0].key)).toEqual([
       'turmeric',
       'garam-masala',
@@ -41,21 +41,25 @@ describe('printed daily sheet', () => {
   });
   it('binds database names without creating IDs or filtering former categories', () => {
     const rice = INITIAL_INGREDIENTS[0];
+    const ragi = INITIAL_INGREDIENTS.find((i) => i.name === 'Ragi Flour')!;
     const onion = { ...ingredient('Onions'), category: 'perishable' as const, tracks_usage: false };
-    const extra = ingredient('Ragi');
-    const first = buildSheetRows([rice, onion, extra]);
-    expect(first[1][0].ingredient?.ingredient_id).toBe(rice.ingredient_id);
-    expect(first[8][2].ingredient).toBeUndefined();
-    expect(first).toHaveLength(23);
-    expect(first.flat().some(s => s.ingredient?.ingredient_id === extra.ingredient_id)).toBe(false);
-    expect(first[0][0].ingredient).toBeUndefined();
-    expect(buildSheetRows([extra, onion, rice])).toEqual(first);
+    const extra = ingredient('Saffron');
+    const first = buildSheetRows([rice, ragi, onion, extra]);
+    expect(first[1][0]?.ingredient?.ingredient_id).toBe(rice.ingredient_id);
+    expect(first[23][0]).toBeUndefined();
+    expect(first[23][1]).toBeUndefined();
+    expect(first[23][2]?.ingredient?.ingredient_id).toBe(ragi.ingredient_id);
+    expect(first[8][2]?.ingredient).toBeUndefined();
+    expect(first).toHaveLength(24);
+    expect(first.flat().some((s) => s?.ingredient?.ingredient_id === extra.ingredient_id)).toBe(false);
+    expect(first[0][0]?.ingredient).toBeUndefined();
+    expect(buildSheetRows([extra, onion, ragi, rice])).toEqual(first);
   });
   it('mirrors the printed cumin duplicate using one ingredient ID', () => {
     const cumin = ingredient('Cumin Seeds');
     const rows = buildSheetRows([cumin]);
-    expect(rows[11][0].ingredient).toBe(cumin);
-    expect(rows[10][2].ingredient).toBe(cumin);
+    expect(rows[11][0]?.ingredient).toBe(cumin);
+    expect(rows[10][2]?.ingredient).toBe(cumin);
     const drafts = scannedUsageToDrafts(
       [{ ingredientId: cumin.ingredient_id, quantity: '0.1', unit: 'kg' }],
       [cumin],
@@ -64,8 +68,8 @@ describe('printed daily sheet', () => {
   });
   it('does not append duplicate database items and chooses the more specific name', () => {
     const rows = buildSheetRows([ingredient('Cumin Seeds', 'a'), ingredient('Cumin Seeds', 'b')]);
-    expect(rows).toHaveLength(23);
-    expect(rows.flat().some(s => s.ingredient?.ingredient_id === 'b')).toBe(false);
+    expect(rows).toHaveLength(24);
+    expect(rows.flat().some((s) => s?.ingredient?.ingredient_id === 'b')).toBe(false);
     expect(matchSheetItem({ name: 'Black Pepper Powder' })?.key).toBe('black-pepper-powder');
     expect(matchSheetItem({ name: 'Coriander Powder' })?.key).toBe('coriander-powder');
   });
@@ -153,7 +157,7 @@ it('reconstructs monthly balances including opening stock absent from transactio
 });
 
 it('rejects OCR quantities for off-sheet and explicitly untracked items', () => {
-  for(const name of ['Ragi','Onions','Potatoes','Tasting Salt','Vanaspati','Black Pepper Powder','Harmoni Atta','Sago']) {
+  for(const name of ['Saffron','Onions','Potatoes','Tasting Salt','Vanaspati','Black Pepper Powder','Harmoni Atta','Sago']) {
     const ing=ingredient(name);
     const result=scannedUsageToDrafts([{ingredientId:ing.ingredient_id,quantity:'1',unit:'kg'}],[ing]);
     expect(result.errors).toHaveLength(1);
@@ -167,15 +171,23 @@ it('prefers active primary metric oil over Tin variant and separates Black Peppe
   const pepper: Ingredient = { ...ingredient('Pepper', '161'), name_telugu: 'మిరియాలు' };
   const blackPepper: Ingredient = { ...ingredient('Black Pepper', 'a8e'), name_telugu: 'నల్ల మిరియాలు' };
   const rows = buildSheetRows([freedomOil, cookingOil, pepper, blackPepper]);
-  expect(rows[15][0].ingredient?.ingredient_id).toBe('31c');
-  expect(rows[5][1].ingredient?.ingredient_id).toBe('161');
-  expect(rows[19][1].ingredient).toBeUndefined();
+  expect(rows[15][0]?.ingredient?.ingredient_id).toBe('31c');
+  expect(rows[5][1]?.ingredient?.ingredient_id).toBe('161');
+  expect(rows[19][1]?.ingredient).toBeUndefined();
   expect(matchSheetItem({ name: 'Black Pepper', name_telugu: 'నల్ల మిరియాలు' })?.key).toBe('black-pepper-powder');
   expect(matchSheetItem({ name: 'Channa Dal ' })?.key).toBe('chana-dal');
   expect(matchSheetItem({ name: 'Wheat Ravva (AP Ravva)' })?.key).toBe('wheat-rava');
   expect(matchSheetItem({ name: 'Cashew Nooka' })?.key).toBe('cashew-pieces');
   expect(matchSheetItem({ name: 'Harmoni E-fresh Atta' })?.key).toBe('multigrain-flour');
   expect(matchSheetItem({ name: 'Kashmiri Chilli Powder', name_telugu: 'కాశ్మీర్ చిల్లీ పౌడర్' })?.key).toBe('kashmiri-chilli');
+  expect(matchSheetItem({ name: 'Ragi Flour', name_telugu: 'రాగి పిండి' })?.key).toBe('ragi-flour');
+  expect(matchSheetItem({ name: 'Ragi' })?.key).toBe('ragi-flour');
+  const ragiResult = scannedUsageToDrafts(
+    [{ ingredientId: 'ragi-1', quantity: '3', unit: 'kg' }],
+    [{ ...ingredient('Ragi Flour', 'ragi-1'), name_telugu: 'రాగి పిండి' }],
+  );
+  expect(ragiResult.errors).toEqual([]);
+  expect(ragiResult.drafts['ragi-1']).toEqual({ major: '3', minor: '000' });
   expect(toBaseQuantity(3, 'bags', { ...ingredient('Rice', 'r'), unit: 'bag' })).toBe(3);
   expect(toBaseQuantity(2, 'tins', freedomOil)).toBe(2);
 });
