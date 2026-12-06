@@ -44,8 +44,9 @@ describe('printed daily sheet', () => {
     const extra = ingredient('Ragi');
     const first = buildSheetRows([rice, onion, extra]);
     expect(first[1][0].ingredient?.ingredient_id).toBe(rice.ingredient_id);
-    expect(first[8][2].ingredient?.ingredient_id).toBe(onion.ingredient_id);
-    expect(first[23][0].ingredient?.ingredient_id).toBe(extra.ingredient_id);
+    expect(first[8][2].ingredient).toBeUndefined();
+    expect(first).toHaveLength(23);
+    expect(first.flat().some(s => s.ingredient?.ingredient_id === extra.ingredient_id)).toBe(false);
     expect(first[0][0].ingredient).toBeUndefined();
     expect(buildSheetRows([extra, onion, rice])).toEqual(first);
   });
@@ -60,9 +61,10 @@ describe('printed daily sheet', () => {
     ).drafts;
     expect(Object.keys(drafts)).toHaveLength(1);
   });
-  it('keeps duplicate database items visible and chooses the more specific name', () => {
+  it('does not append duplicate database items and chooses the more specific name', () => {
     const rows = buildSheetRows([ingredient('Cumin Seeds', 'a'), ingredient('Cumin Seeds', 'b')]);
-    expect(rows[23][0].ingredient?.ingredient_id).toBe('b');
+    expect(rows).toHaveLength(23);
+    expect(rows.flat().some(s => s.ingredient?.ingredient_id === 'b')).toBe(false);
     expect(matchSheetItem({ name: 'Black Pepper Powder' })?.key).toBe('black-pepper-powder');
     expect(matchSheetItem({ name: 'Coriander Powder' })?.key).toBe('coriander-powder');
   });
@@ -147,4 +149,13 @@ it('reconstructs monthly balances including opening stock absent from transactio
     adjusted: {},
     closing: { rice: 115 },
   });
+});
+
+it('rejects OCR quantities for off-sheet and explicitly untracked items', () => {
+  for(const name of ['Ragi','Onions','Potatoes','Tasting Salt','Vanaspati','Black Pepper Powder','Harmoni Atta','Sago']) {
+    const ing=ingredient(name);
+    const result=scannedUsageToDrafts([{ingredientId:ing.ingredient_id,quantity:'1',unit:'kg'}],[ing]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.drafts).toEqual({});
+  }
 });

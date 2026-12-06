@@ -1,3 +1,4 @@
+import { trackedSheetIngredients } from '../lib/dailySheet';
 import React, { useState } from 'react';
 import { Plus, Printer, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -8,7 +9,7 @@ import type { Ingredient, UnitConversion } from '../types';
 
 export function IngredientsView() {
   const {
-    ingredients,
+    ingredients: allIngredients,
     hasFullEditAccess,
     hasStockEditAccess,
     toggleIngredientActive,
@@ -16,6 +17,7 @@ export function IngredientsView() {
     addIngredient,
     navigateTo,
   } = useApp();
+  const ingredients = trackedSheetIngredients(allIngredients);
   const canManage = hasFullEditAccess || hasStockEditAccess;
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Ingredient | null>(null);
@@ -73,12 +75,7 @@ export function IngredientsView() {
             <Printer size={15} />
             Print
           </button>
-          {canManage && (
-            <button className="sheet-button primary" onClick={() => navigateTo('add-ingredient')}>
-              <Plus size={15} />
-              Add ingredient
-            </button>
-          )}
+
         </div>
       </div>
       <div className="sheet-toolbar no-print">

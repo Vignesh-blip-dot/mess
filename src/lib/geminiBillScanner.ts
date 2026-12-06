@@ -1,3 +1,4 @@
+import { trackedSheetIngredients } from './dailySheet';
 import { Ingredient } from '../types';
 import { findBestIngredientMatch } from './fuzzyMatch';
 import { parseQuantity } from './dailySheet';
@@ -68,7 +69,7 @@ export async function scanProvisionalBill(
   onProgress?.(`Optimizing invoice photo for Page ${pageNumber}...`);
   const { base64Data, mimeType } = await optimizeImageForOcr(file);
 
-  const ingredients = registeredIngredients.filter(
+  const ingredients = trackedSheetIngredients(registeredIngredients).filter(
     (i) => i.active
   );
 

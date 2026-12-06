@@ -1,3 +1,4 @@
+import { trackedSheetIngredients } from '../lib/dailySheet';
 import React, { useMemo, useRef, useState } from 'react';
 import { Camera, Save, RotateCcw, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -13,7 +14,8 @@ import {
 import type { MealType } from '../types';
 
 export function LogUsageView() {
-  const { ingredients, transactions, logUsageBatch, hasStockEditAccess, showToast } = useApp();
+  const { ingredients: allIngredients, transactions, logUsageBatch, hasStockEditAccess, showToast } = useApp();
+  const ingredients = trackedSheetIngredients(allIngredients);
   const [date, setDate] = useState(localDate());
   const [meal, setMeal] = useState<MealType | ''>('');
   const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>({});

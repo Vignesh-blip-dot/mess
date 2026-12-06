@@ -236,3 +236,25 @@ input[type="password"]::-webkit-credentials-auto-fill-button {
 .sheet-stats { display:flex; flex-wrap:wrap; gap:1.5rem; font-size:13px; color:#59635e; }
 
 [lang="te"] { font-family:'Noto Sans Telugu','Nirmala UI',sans-serif; }
+
+/* Fixed replica of the paper issue form. */
+.ingredient-sheet { background:#fff; border:0; box-shadow:none; color:#182d50; }
+.sheet-heading { position:relative; justify-content:center; border:0; padding:1.5rem 9rem 1rem 1rem; text-align:center; }
+.sheet-heading strong { font-size:20px; font-family:Arial,sans-serif; }
+.sheet-copy { position:absolute; right:8px; top:12px; border:2px solid #243d62; padding:2px 7px; font-weight:700; }
+.sheet-form-meta { display:flex; justify-content:space-between; gap:1rem; padding:12px 10px; font-size:16px; font-weight:600; }
+.sheet-name-col { width:14%; } .sheet-major-col { width:10%; } .sheet-minor-col { width:3%; } .sheet-remarks-col { width:19%; }
+.sheet-table th,.sheet-table td { border:1px solid #243d62; }
+.sheet-table th { background:white; color:#243d62; font-size:15px; }
+.sheet-table thead tr:last-child th { font-size:13px; }
+.sheet-table tbody tr:nth-child(even) { background:white; }
+.sheet-name {color:#182d50;} .sheet-name small {color:#46536a;}
+.sheet-quantity {color:#182d50;font-size:16px;}
+.sheet-quantity input {background:transparent;}
+.sheet-remarks {padding:3px 6px;vertical-align:middle;}
+.sheet-remarks input {width:100%;min-width:0;background:transparent;outline-color:#243d62;}
+.sheet-footer {justify-content:center;font-size:14px;font-weight:600;color:#182d50;padding:2rem 0;}
+@media(max-width:600px) {.sheet-heading {padding:1rem 0;display:block;text-align:left;} .sheet-heading strong {font-size:15px;} .sheet-copy {position:static;display:table;margin-top:8px;} .sheet-form-meta {font-size:11px;}}
+@media print {.sheet-heading {padding:8px 90px 8px 0;} .sheet-heading strong {font-size:12px;} .sheet-copy {font-size:9px;} .sheet-form-meta {font-size:10px;padding:7px;} .sheet-table th {font-size:10px;} .sheet-table thead tr:last-child th {font-size:9px;} .sheet-footer {font-size:11px;padding:1rem 0;}}
+
+.sheet-quantity.sheet-minor {font-size:12px;}

@@ -1,3 +1,4 @@
+import { trackedSheetIngredients } from '../lib/dailySheet';
 import React, { useRef, useState } from 'react';
 import { Camera, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -15,7 +16,8 @@ import {
 } from '../lib/dailySheet';
 
 export function LogPurchaseView() {
-  const { ingredients, logPurchaseBatch, hasStockEditAccess, showToast } = useApp();
+  const { ingredients: allIngredients, logPurchaseBatch, hasStockEditAccess, showToast } = useApp();
+  const ingredients = trackedSheetIngredients(allIngredients);
   const [date, setDate] = useState(localDate());
   const [vendor, setVendor] = useState('');
   const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>({});

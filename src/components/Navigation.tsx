@@ -42,7 +42,6 @@ const ALL_NAV_ITEMS: NavItemDef[] = [
   { id: 'log-usage', label: 'Log Meal Usage', icon: MinusCircle, roles: ['admin', 'coordinator'], needs: 'stock' },
   { id: 'adjustment', label: 'Stock Adjustment', icon: Sliders, roles: ['admin', 'coordinator'], needs: 'stock' },
   { id: 'adjustment-requests', label: 'Adjustment Requests', icon: ShieldCheck, roles: ['admin', 'incharge', 'coordinator'] },
-  { id: 'add-ingredient', label: 'Add Ingredient', icon: Plus, roles: ['admin', 'coordinator'], needs: 'full' },
   { id: 'daily-usage', label: 'Daily Stock Usage', icon: CalendarDays, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'headcount', label: 'Daily Headcount', icon: Users, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'report', label: 'Monthly Report', icon: FileText, roles: ['admin', 'incharge', 'coordinator'] },

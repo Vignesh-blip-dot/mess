@@ -98,20 +98,7 @@ export function QuickActionModal() {
             </div>
           </button>
 
-          {hasFullEditAccess && (
-            <button
-              onClick={() => handleSelect('add-ingredient')}
-              className="flex items-center gap-3 p-3 rounded-sm bg-[#ffffff] border border-[#e5e0d5] hover:bg-[#ffffff] active:scale-[0.99] text-left transition-all cursor-pointer touch-manipulation"
-            >
-              <div className="w-10 h-10 rounded-full bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center shrink-0">
-                <PackagePlus size={20} />
-              </div>
-              <div>
-                <div className="text-sm font-bold text-[#131715]">Add New Ingredient</div>
-                <div className="text-xs text-[#59635e]">Add an ingredient to the shared sheet</div>
-              </div>
-            </button>
-          )}
+
         </div>
       </motion.div>
     </div>

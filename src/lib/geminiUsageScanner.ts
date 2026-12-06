@@ -1,3 +1,4 @@
+import { trackedSheetIngredients } from './dailySheet';
 import { Ingredient, MealType } from '../types';
 import { findBestIngredientMatch } from './fuzzyMatch';
 import { isValidDate, localDate, matchSheetItem, parseQuantity } from './dailySheet';
@@ -48,7 +49,7 @@ export async function scanMealUsageSheet(
   onProgress?.(`Optimizing usage sheet photo for Page ${pageNumber}...`);
   const { base64Data, mimeType } = await optimizeImageForOcr(file);
 
-  const ingredients = registeredIngredients.filter(i => i.active);
+  const ingredients = trackedSheetIngredients(registeredIngredients).filter(i => i.active);
 
   const inventoryCatalog = ingredients
     .map((ing) => {
@@ -69,7 +70,7 @@ CRITICAL MANDATORY RULES:
 1. ONLY QUANTITIES AND DATE: Usage sheets contain ingredient names, quantities used, units, and date of usage. There are NO prices, rates, or taxes on usage sheets. Do NOT try to extract prices or costs.
 2. MEAL TYPE (COMPLETELY OPTIONAL): Meal type is completely optional. Only if the sheet explicitly writes "Breakfast" / "Tiffin", "Lunch", or "Dinner" / "Night", set it to "breakfast", "lunch", or "dinner". If not explicitly mentioned, always return null.
 3. PRINTED SHEET LAYOUT: The form has three side-by-side ingredient blocks. Each block has an ingredient name and separate Kgs./gms. columns. Read each row within its block; never associate a number from a neighbouring block. Only extract rows with a handwritten quantity. Empty quantity cells mean no entry: omit them. Do not fill printed ingredient names with guessed quantities.
-4. QUANTITIES: Add handwritten expressions such as "5+14" = 19 and "1+3" = 4. A value in the kg column is kilograms (0.3 means 0.3 kg); combine a separate grams value (2 kg and 300 g = 2.3 kg). Respect L/ml and count units where indicated. Do not assume bags, tins, or packets. If a written quantity is unreadable, return null with low confidence; never default to 1. Extract named extra ingredients in Remarks, e.g. "Ragi-3", even when they have no matching catalog ID.
+4. QUANTITIES: Add handwritten expressions such as "5+14" = 19 and "1+3" = 4. A value in the kg column is kilograms (0.3 means 0.3 kg); combine a separate grams value (2 kg and 300 g = 2.3 kg). Respect L/ml and count units where indicated. Do not assume bags, tins, or packets. If a written quantity is unreadable, return null with low confidence; never default to 1. Do not extract extra ingredients written in Remarks. Only the registered printed-sheet catalog is tracked.
 5. REPEATED NAMES: Extract each handwritten entry once. If the same ingredient appears twice on the printed form, include only the quantities actually written in its cells; do not copy a quantity to a blank duplicate row.
 6. MULTI-PAGE & CONTINUATION:
    - If this sheet indicates more items follow on the next page (e.g. "continued...", "PTO", or arrow), set "is_continued": true.

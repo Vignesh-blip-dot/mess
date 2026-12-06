@@ -2,6 +2,7 @@ import React from 'react';
 import type { Ingredient } from '../types';
 import {
   buildSheetRows,
+  UNTRACKED_SHEET_KEYS,
   EMPTY_QUANTITY,
   quantityToDraft,
   unitParts,
@@ -50,16 +51,9 @@ export function IngredientSheet({
   const query = search.trim().toLowerCase();
   return (
     <section className="ingredient-sheet" aria-label={title}>
-      <div className="sheet-heading">
-        <div>
-          <p>MESS ISSUED DEMANDS FOR COMMODITIES</p>
-          <h3>{title}</h3>
-        </div>
-        <span>{date || 'Current balance'}</span>
-      </div>
-      <p className="sheet-scroll-hint no-print">
-        Swipe sideways to see the complete sheet. Quantities use each ingredient’s unit.
-      </p>
+      <h3 className="sr-only">{title}</h3>
+      <div className="sheet-heading"><strong>MESS ISSUED DEMANDS FOR COMMODITIES</strong><span className="sheet-copy">HOSTEL COPY</span></div>
+      <div className="sheet-form-meta"><span>MESS __________</span><span>No. __________</span><span>Date: {date || '__________'}</span></div>
       <div
         className="sheet-scroll"
         tabIndex={0}
@@ -86,15 +80,10 @@ export function IngredientSheet({
               {[0, 1, 2].map((n) => (
                 <React.Fragment key={n}>
                   <th rowSpan={2} scope="col">
-                    పదార్థం<span>Ingredient</span>
+                    No. of Article
                   </th>
                   <th colSpan={2} scope="colgroup">
-                    {quantityLabel ||
-                      (mode === 'stock'
-                        ? 'Available stock'
-                        : mode === 'entry'
-                          ? 'Quantity to use'
-                          : 'Quantity used')}
+                    Quantity
                   </th>
                 </React.Fragment>
               ))}
@@ -105,8 +94,8 @@ export function IngredientSheet({
             <tr>
               {[0, 1, 2].map((n) => (
                 <React.Fragment key={n}>
-                  <th scope="col">kg / L / unit</th>
-                  <th scope="col">g / ml</th>
+                  <th scope="col">Kgs.</th>
+                  <th scope="col">gms.</th>
                 </React.Fragment>
               ))}
             </tr>
@@ -118,6 +107,7 @@ export function IngredientSheet({
                   const slot = row[col];
                   if (!slot) return <td key={`empty-${col}`} colSpan={3} />;
                   const ing = slot.ingredient;
+                  const untracked = UNTRACKED_SHEET_KEYS.has(slot.key);
                   const id = ing?.ingredient_id;
                   const units = unitParts(ing?.unit || 'kg');
                   const quantity = id
@@ -142,8 +132,8 @@ export function IngredientSheet({
                       <td className={`sheet-ingredient ${cellClass}`}>
                         <button
                           type="button"
-                          disabled={!ing || !onIngredientClick}
-                          onClick={() => ing && onIngredientClick?.(ing)}
+                          disabled={untracked || (ing ? !onIngredientClick : !onMissingIngredient)}
+                          onClick={() => ing ? onIngredientClick?.(ing) : onMissingIngredient?.(slot)}
                           className="sheet-name"
                           title={ing?.name}
                         >
@@ -152,23 +142,6 @@ export function IngredientSheet({
                           </span>
                           <small>({slot.english})</small>
                         </button>
-                        {!ing &&
-                          (onMissingIngredient ? (
-                            <button
-                              className="sheet-add no-print"
-                              type="button"
-                              onClick={() => onMissingIngredient(slot)}
-                            >
-                              + Add ingredient
-                            </button>
-                          ) : (
-                            <small className="sheet-unavailable no-print">Not registered</small>
-                          ))}
-                        {col === 2 && slot.key === 'cumin' && (
-                          <small className="sheet-unavailable">
-                            Same ingredient as first block
-                          </small>
-                        )}
                         {ing && !ing.active && (
                           <small className="sheet-unavailable">Inactive</small>
                         )}
@@ -194,11 +167,11 @@ export function IngredientSheet({
                             onChange={(e) =>
                               id && onQuantityChange?.(id, { ...value, major: e.target.value })
                             }
-                            placeholder={ing ? '—' : ''}
+                            placeholder=""
                           />
                         ) : (
                           <span>
-                            {quantity == null ? '—' : `${quantity < 0 ? '−' : ''}${shown.major}`}
+                            {quantity == null ? '' : `${quantity < 0 ? '−' : ''}${shown.major}`}
                           </span>
                         )}
                         {ing && (units.major !== 'kg' || mode === 'entry') && (
@@ -221,7 +194,7 @@ export function IngredientSheet({
                               onChange={(e) =>
                                 id && onQuantityChange?.(id, { ...value, minor: e.target.value })
                               }
-                              placeholder={ing ? '—' : ''}
+                              placeholder=""
                             />
                           ) : (
                             <span>{quantity == null ? '' : shown.minor}</span>
@@ -232,21 +205,9 @@ export function IngredientSheet({
                     </React.Fragment>
                   );
                 })}
-                {rowIndex === 0 && (
-                  <td rowSpan={rows.length} className="sheet-remarks">
-                    {onRemarksChange ? (
-                      <textarea
-                        aria-label="Sheet remarks"
-                        placeholder="Extra items or notes…"
-                        value={remarks}
-                        disabled={disabled}
-                        onChange={(e) => onRemarksChange(e.target.value)}
-                      />
-                    ) : (
-                      <div>{remarks || '—'}</div>
-                    )}
-                  </td>
-                )}
+                <td className="sheet-remarks">
+                  {onRemarksChange ? <input aria-label={`Sheet remarks row ${rowIndex+1}`} value={remarks.split('\n')[rowIndex] || ''} disabled={disabled} onChange={e => {const lines=remarks.split('\n');while(lines.length<=rowIndex)lines.push('');lines[rowIndex]=e.target.value;onRemarksChange(lines.join('\n'));}}/> : <span>{remarks.split('\n')[rowIndex] || ''}</span>}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -254,7 +215,7 @@ export function IngredientSheet({
       </div>
       <footer className="sheet-footer">
         <span>Signature of Mess Representative</span>
-        <span>________________________</span>
+
       </footer>
     </section>
   );

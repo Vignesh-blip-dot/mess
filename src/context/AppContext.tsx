@@ -1,3 +1,4 @@
+import { isTrackedSheetIngredient, trackedSheetIngredients } from '../lib/dailySheet';
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   UserProfile,
@@ -1218,6 +1219,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Save ledger and stock together; update local state only from a confirmed receipt.
   const recordStockBatch = async (batch: StockBatch) => {
+    const allowed = new Set(trackedSheetIngredients(ingredients).map(i => i.ingredient_id));
+    if(batch.items.some(i => !allowed.has(i.ingredientId))) {showToast('Only tracked ingredients printed on the daily sheet can be recorded.',true);return false;}
     if (!profile || !hasStockEditAccess) { showToast('Your account has view-only access.',true); return false; }
     try {
       const result = await saveStockBatch(getSupabase(),batch,`${getActiveCredentials().url}:${profile.id}`,sessionStorage);
@@ -1470,6 +1473,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }) => {
     if (!hasStockEditAccess && !hasFullEditAccess) return false;
     if (!name.trim() || !name_telugu?.trim() || !unit.trim()) { showToast('Enter both ingredient names and its unit.',true); return false; }
+    if(!isTrackedSheetIngredient({name,name_telugu})) {showToast('This ingredient is not tracked on the daily sheet.',true);return false;}
     let newId = '';
 
     try {
@@ -1881,7 +1885,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         profile,
         accessLevel,
         roleLabel,
-        ingredients,
+        ingredients: trackedSheetIngredients(ingredients),
         transactions,
         dailySummaries,
         auditLogs,

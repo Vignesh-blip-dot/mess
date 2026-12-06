@@ -117,7 +117,7 @@ export const SHEET_COLUMNS: SheetItem[][] = [
     item('raisins', 'కిస్మిస్', 'Raisins', 'kishmish'),
     item('vermicelli', 'సేమియాలు', 'Vermicelli', 'semiya', 'సేమియా'),
     item('sago', 'సగ్గుబియ్యం', 'Sago', 'sabudana'),
-    item('multigrain-flour', 'మల్టీ గోధుమపిండి', 'Multigrain Flour', 'multigrain atta'),
+    item('multigrain-flour', 'హార్మోని గోధుమపిండి', 'Harmoni Atta', 'harmoni atta', 'multigrain flour', 'multigrain atta'),
   ],
 ];
 export const SHEET_ITEMS = [...new Map(SHEET_COLUMNS.flat().map((i) => [i.key, i])).values()];
@@ -136,7 +136,7 @@ export function matchSheetItem(
   const exact = SHEET_ITEMS.filter((i) =>
     [i.english, i.telugu, ...i.aliases].some((a) => names.includes(normalizeIngredientName(a))),
   );
-  // Ambiguous database names stay visible as additional items; never guess an ID.
+  // Ambiguous database names must not be assigned to a printed row.
   if (exact.length) return exact.length === 1 ? exact[0] : undefined;
   const candidates = SHEET_ITEMS.map((i) => ({
     item: i,
@@ -159,42 +159,24 @@ export interface SheetSlot extends SheetItem {
   slotId: string;
   ingredient?: Ingredient;
 }
+export const UNTRACKED_SHEET_KEYS = new Set(['tasting-salt','onions','potatoes','vanaspati','black-pepper-powder','multigrain-flour','sago']);
+export function isTrackedSheetIngredient(ingredient: Pick<Ingredient,'name'|'name_telugu'>) {
+  const item = matchSheetItem(ingredient);
+  return !!item && !UNTRACKED_SHEET_KEYS.has(item.key);
+}
+export function trackedSheetIngredients(ingredients: Ingredient[]): Ingredient[] {
+  const bindings = new Map<string,Ingredient>();
+  for (const ing of [...ingredients].sort((a,b) => a.ingredient_id.localeCompare(b.ingredient_id))) {
+    const item = matchSheetItem(ing);
+    if(item && !UNTRACKED_SHEET_KEYS.has(item.key) && !bindings.has(item.key)) bindings.set(item.key,ing);
+  }
+  return [...bindings.values()];
+}
 export function buildSheetRows(ingredients: Ingredient[]): SheetSlot[][] {
-  const bindings = new Map<string, Ingredient>();
-  const extras: Ingredient[] = [];
-  // Stable across fetch order and screen filters. Inactive items keep their slot.
-  for (const ing of [...ingredients].sort((a, b) =>
-    a.ingredient_id.localeCompare(b.ingredient_id),
-  )) {
-    const entry = matchSheetItem(ing);
-    if (entry && !bindings.has(entry.key)) bindings.set(entry.key, ing);
-    else extras.push(ing);
-  }
-  const rows = Array.from({ length: SHEET_COLUMNS[0].length }, (_, row) =>
-    SHEET_COLUMNS.map((column, col) => ({
-      ...column[row],
-      slotId: `sheet-${col}-${row}`,
-      ingredient: bindings.get(column[row].key),
-    })),
-  );
-  extras.sort(
-    (a, b) => a.name.localeCompare(b.name) || a.ingredient_id.localeCompare(b.ingredient_id),
-  );
-  for (let i = 0; i < extras.length; i += 3) {
-    rows.push(
-      extras
-        .slice(i, i + 3)
-        .map((ing) => ({
-          key: ing.ingredient_id,
-          slotId: `extra-${ing.ingredient_id}`,
-          telugu: ing.name_telugu || '',
-          english: ing.name,
-          aliases: [],
-          ingredient: ing,
-        })),
-    );
-  }
-  return rows;
+  const bindings = new Map(trackedSheetIngredients(ingredients).map(ing => [matchSheetItem(ing)!.key,ing]));
+  return Array.from({length:23},(_,row) => SHEET_COLUMNS.map((column,col) => ({
+    ...column[row],slotId:`sheet-${col}-${row}`,ingredient:bindings.get(column[row].key),
+  })));
 }
 
 export function localDate(date = new Date()): string {
@@ -380,7 +362,7 @@ export function scannedUsageToDrafts(
   const totals: Record<string, number> = {};
   const errors: string[] = [];
   for (const item of items) {
-    const ing = ingredients.find((i) => i.ingredient_id === item.ingredientId && i.active);
+    const ing = trackedSheetIngredients(ingredients).find((i) => i.ingredient_id === item.ingredientId && i.active);
     const raw = parseQuantity(item.quantity);
     const quantity = ing && raw != null ? toBaseQuantity(raw, item.unit, ing) : null;
     if (!ing || quantity == null || quantity <= 0) {

@@ -58,7 +58,7 @@ const ingredients = [
   },
 ];
 const gram = ingredients.find((i) => i.name === 'Gram Flour')!;
-const onion = ingredients.find((i) => i.name === 'Onions')!;
+const onion = ingredients.find((i) => i.name === 'Tea Powder')!;
 const rice = ingredients.find((i) => i.name === 'Rice')!;
 let txns: any[] = [];
 let failSave = false;
@@ -196,7 +196,7 @@ await context.route('**/*', async (route) => {
                       confidence: 0.99,
                     },
                     {
-                      raw_name: 'Onions',
+                      raw_name: 'Tea Powder',
                       matched_ingredient_id: onion.id,
                       quantity: 300,
                       unit: 'g',
@@ -218,7 +218,10 @@ try {
   await page.goto(origin);
   await page.locator('#nav-btn-log-usage').click();
   await page.getByRole('heading', { name: 'Log Meal Usage', exact: true }).waitFor();
-  assert.equal(await page.locator('.sheet-table tbody tr').count(), 24);
+  assert.equal(await page.locator('.sheet-table tbody tr').count(), 23);
+  assert.equal(await page.locator('.sheet-name').filter({hasText:'(Ragi)'}).count(),0);
+  for(const name of ['Tasting Salt','Onions','Potatoes','Vanaspati','Black Pepper Powder','Harmoni Atta','Sago']) assert(await page.getByLabel(`${name} kg`,{exact:true}).isDisabled());
+  assert.equal(await page.locator('.sheet-table tbody .sheet-remarks').count(),23);
   assert.equal(await page.locator('.sheet-name small').first().textContent(), '(Turmeric)');
   assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
   await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('2');

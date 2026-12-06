@@ -22,8 +22,8 @@ const items: Ingredient[] = [
   },
   {
     ingredient_id: 'onion',
-    name: 'Onions',
-    name_telugu: 'ఉల్లిపాయలు',
+    name: 'Tea Powder',
+    name_telugu: 'టీ పౌడర్',
     category: 'perishable',
     unit: 'kg',
     active: true,
@@ -42,7 +42,7 @@ describe('usage sheet OCR adapter', () => {
       items: [
         { raw_name: 'శనగపిండి', quantity: '5+14', unit: 'kg', confidence: 0.9 },
         {
-          raw_name: 'Onions',
+          raw_name: 'Tea Powder',
           matched_ingredient_id: 'onion',
           quantity: 300,
           unit: 'g',
@@ -58,7 +58,7 @@ describe('usage sheet OCR adapter', () => {
     ]);
     const prompt = vi.mocked(callGeminiVisionJson).mock.calls[0][0].systemPrompt;
     expect(prompt).toContain('Only extract rows with a handwritten quantity');
-    expect(prompt).toContain('Onions');
+    expect(prompt).toContain('Tea Powder');
   });
   it('keeps unreadable quantities and extra remarks items for correction', async () => {
     mockResponse({
