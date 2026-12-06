@@ -199,6 +199,19 @@ export function AuditLogView() {
                     } else {
                       renderedReason = <span className="text-[#8b948f] italic">Added new transaction record</span>;
                     }
+                  } else if (log.action === 'delete' && log.entity_name === 'stock_transactions' && log.before_value) {
+                    const data = log.before_value;
+                    const ingredient = ingredients.find(i => i.ingredient_id === data.ingredient_id);
+                    const ingName = ingredient ? formatIngredientName(ingredient.name, ingredient.name_telugu) : 'Unknown Item';
+                    const unit = ingredient?.unit || '';
+                    displayAction = data.txn_type === 'usage' ? 'EDIT_USAGE' : 'DELETE_TRANSACTION';
+                    renderedReason = (
+                      <span className="text-[#131715]">
+                        Removed previous {data.txn_type === 'usage' ? `${Math.abs(data.quantity)} ${unit} ${ingName} usage` : `${data.txn_type || 'transaction'} (${data.quantity} ${unit} ${ingName})`}
+                        {data.meal_type ? ` for ${String(data.meal_type).toUpperCase()}` : ''}
+                        {data.usage_date ? ` on ${data.usage_date}` : ''}
+                      </span>
+                    );
                   } else if (log.action === 'update' && log.entity_name === 'ingredients' && log.after_value) {
                     displayAction = 'UPDATE_INGREDIENT';
                     const ingName = formatIngredientName(log.after_value.name, log.after_value.name_telugu || log.after_value.telugu_name);

@@ -126,7 +126,10 @@ export function IngredientSheet({
                       .toLowerCase()
                       .includes(query);
                   const cellClass = `${!matched ? 'sheet-dimmed' : ''} ${id && errors[id] ? 'sheet-error' : ''} ${id && highlightedIds.includes(id) ? 'sheet-scanned' : ''}`;
-                  const canEdit = mode === 'entry' && ing?.active && !disabled;
+                  const canEdit =
+                    mode === 'entry' &&
+                    (ing?.active || (id != null && Number(quantities[id]) > 0)) &&
+                    !disabled;
                   return (
                     <React.Fragment key={slot.slotId}>
                       <td className={`sheet-ingredient ${cellClass}`}>

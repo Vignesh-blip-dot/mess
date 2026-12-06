@@ -15,7 +15,7 @@ import {
   UnitConversion,
 } from '../types';
 import { createClient } from '@supabase/supabase-js';
-import { saveStockBatch, type StockBatch } from '../lib/stockBatch';
+import { saveStockBatch, saveDailyUsageEdit, type StockBatch } from '../lib/stockBatch';
 import {
   getSupabase,
   supabase,
@@ -102,21 +102,15 @@ interface AppContextType {
     remarks?: string;
   }) => Promise<boolean>;
   updateIngredientConversions: (ingredientId: string, conversions: UnitConversion[]) => Promise<boolean>;
-  stockAdjustment: (data: {
-    ingredientId: string;
-    quantityChange: number;
+  updateDailyUsageBatch: (data: {
+    items: {
+      ingredientId: string;
+      quantity: number;
+    }[];
     usageDate: string;
-    reason: string;
+    mealType?: 'breakfast' | 'lunch' | 'dinner' | '';
+    remarks?: string;
   }) => Promise<boolean>;
-  requestStockAdjustment: (data: {
-    ingredientId: string;
-    quantityChange: number;
-    newStock: number;
-    reason: string;
-    remarks: string;
-  }) => Promise<boolean>;
-  resolveStockAdjustment: (reqId: string, status: 'approved' | 'denied', payload: any) => Promise<boolean>;
-  pendingAdjustmentRequests: any[];
   addIngredient: (data: {
     name: string;
     name_telugu?: string;
@@ -801,37 +795,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return 'Coordinator (no active access)';
   })();
 
-  const pendingAdjustmentRequests = useMemo(() => {
-    const requests = new Map<string, any>();
-    const approvals = new Set<string>();
-
-    // Process from oldest to newest or newest to oldest?
-    // transactions is newest first (descending). 
-    for (const txn of transactions) {
-      if (txn.txn_type === 'adjustment' && txn.reason?.startsWith('ADJ_RES:')) {
-        try {
-          const payloadStr = txn.reason.substring(8);
-          const data = JSON.parse(payloadStr);
-          if (data.reqId) approvals.add(data.reqId);
-        } catch {}
-      } else if (txn.txn_type === 'adjustment' && txn.reason?.startsWith('ADJ_REQ:')) {
-        try {
-          const payloadStr = txn.reason.substring(8);
-          const data = JSON.parse(payloadStr);
-          if (data.reqId && !approvals.has(data.reqId)) {
-            requests.set(data.reqId, {
-              ...data,
-              created_at: txn.created_at,
-              created_by: txn.created_by,
-              created_by_name: txn.profiles?.name || 'Coordinator'
-            });
-          }
-        } catch {}
-      }
-    }
-    return Array.from(requests.values());
-  }, [transactions]);
-
   const navigateTo = (page: PageId) => {
     setCurrentPage(page);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1263,210 +1226,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (e: any) { showToast(`Could not save packaging units: ${e.message}`,true); return false; }
   };
 
-  // 3. Stock Adjustment
-  const stockAdjustment = async ({
-    ingredientId,
-    quantityChange,
-    usageDate,
-    reason,
-  }: {
-    ingredientId: string;
-    quantityChange: number;
-    usageDate: string;
-    reason: string;
-  }) => {
-    const ing = ingredients.find((i) => i.ingredient_id === ingredientId);
-    if (!ing) {
-      showToast('Ingredient not found', true);
+  // 3. Edit Saved Daily Stock Usage
+  const updateDailyUsageBatch: AppContextType['updateDailyUsageBatch'] = async (data) => {
+    const allowed = new Set(trackedSheetIngredients(ingredients).map((i) => i.ingredient_id));
+    if (data.items.some((i) => !allowed.has(i.ingredientId))) {
+      showToast('Only tracked ingredients printed on the daily sheet can be recorded.', true);
       return false;
     }
-    if (!profile || (!hasStockEditAccess && !hasFullEditAccess)) {
+    if (!profile || !hasStockEditAccess) {
       showToast('Your account has view-only access.', true);
       return false;
     }
-
-    const changeVal = Math.round(Math.abs(quantityChange) * ing.current_price * 100) / 100;
-    const newStock = Math.max(0, Math.round((ing.current_stock + quantityChange) * 1000) / 1000);
-
     try {
-      const client = getSupabase();
-      const txnPayload: any = {
-        ingredient_id: ingredientId,
-        txn_type: 'adjustment',
-        quantity: quantityChange,
-        total_cost: changeVal,
-        usage_date: usageDate,
-        reason,
-      };
-      if (isValidUuid(profile?.id)) {
-        txnPayload.created_by = profile.id;
-      }
-      const { data: insertedTxn, error: txnErr } = await client
-        .from('stock_transactions')
-        .insert(txnPayload)
-        .select('id')
-        .single();
-      if (txnErr || !insertedTxn) throw txnErr || new Error('Stock adjustment was not saved.');
-
-      try {
-        await client
-          .from('ingredients')
-          .update({ current_stock: newStock })
-          .eq('id', ingredientId);
-      } catch {}
-
-      const newTxn: StockTransaction = {
-        id: String(insertedTxn.id || `txn-${Date.now()}`),
-        ingredient_id: ingredientId,
-        txn_type: 'adjustment',
-        quantity: quantityChange,
-        total_cost: changeVal,
-        usage_date: usageDate,
-        meal_type: null,
-        vendor: null,
-        reason,
-        created_at: new Date().toISOString(),
-        created_by: profile?.id || 'usr-anon',
-        created_by_name: profile?.name || 'Staff',
-        ingredients: {
-          name: ing.name,
-          name_telugu: ing.name_telugu,
-          category: ing.category,
-          unit: ing.unit,
-        },
-      };
-
-      setIngredients((prev) =>
-        prev.map((item) =>
-          item.ingredient_id === ingredientId ? { ...item, current_stock: newStock } : item
-        )
+      const result = await saveDailyUsageEdit(
+        getSupabase(),
+        data,
+        `${getActiveCredentials().url}:${profile.id}`,
+        sessionStorage,
       );
-      setTransactions((prev) => [newTxn, ...prev]);
-
-      const audit: AuditLogEntry = {
-        id: `aud-${Date.now()}`,
-        created_at: new Date().toISOString(),
-        user_id: profile?.id || 'usr-anon',
-        user_name: profile?.name || 'Staff',
-        action: 'STOCK_ADJUSTMENT',
-        entity_name: 'stock_transactions',
-        highlight_reason: 'adjustment',
-        reason: `${reason} (${quantityChange > 0 ? '+' : ''}${quantityChange} ${ing.unit} ${ing.name})`,
-      };
-      setAuditLogs((prev) => [audit, ...prev]);
-
-      await safeInsertAuditLog({
-        user_id: isValidUuid(profile?.id) ? profile.id : null,
-        user_name: profile?.name || 'Staff',
-        action: 'STOCK_ADJUSTMENT',
-        entity_name: 'stock_transactions',
-        highlight_reason: 'adjustment',
-        reason: `${reason} (${quantityChange > 0 ? '+' : ''}${quantityChange} ${ing.unit} ${ing.name})`,
+      const changed = new Map(result.ingredients.map((row) => [String(row.id), row]));
+      setIngredients((prev) =>
+        prev.map((ing) => {
+          const row = changed.get(ing.ingredient_id);
+          return row
+            ? {
+                ...ing,
+                current_stock: Number(row.current_stock),
+                current_price: Number(row.current_price),
+              }
+            : ing;
+        }),
+      );
+      const deletedSet = new Set(result.deleted_ids.map(String));
+      const saved: StockTransaction[] = result.transactions.map((row) => {
+        const ing = ingredients.find((i) => i.ingredient_id === row.ingredient_id);
+        return {
+          ...row,
+          quantity: Number(row.quantity),
+          total_cost: Number(row.total_cost),
+          created_by_name: profile.name,
+          ingredients: ing
+            ? {
+                name: ing.name,
+                name_telugu: ing.name_telugu,
+                category: ing.category,
+                unit: ing.unit,
+              }
+            : undefined,
+        };
       });
-    } catch (dbErr: any) {
-      showToast(`Could not adjust stock: ${dbErr?.message || 'Database error'}`, true);
+      const savedSet = new Set(saved.map((t) => t.id));
+      setTransactions((prev) => [
+        ...saved,
+        ...prev.filter((t) => !deletedSet.has(t.id) && !savedSet.has(t.id)),
+      ]);
+      showToast('Daily usage updated. Stock has been recalculated.');
+      void refreshDataFromSupabase();
+      return true;
+    } catch (error: any) {
+      showToast(
+        error.message || 'Could not update daily usage. Retry your unchanged changes.',
+        true,
+      );
       return false;
     }
-
-    showToast(`Stock adjusted: ${ing.name} is now ${newStock} ${ing.unit}`);
-    return true;
-  };
-
-  const requestStockAdjustment = async (data: {
-    ingredientId: string;
-    quantityChange: number;
-    newStock: number;
-    reason: string;
-    remarks: string;
-  }) => {
-    const ing = ingredients.find((i) => i.ingredient_id === data.ingredientId);
-    if (!ing) {
-      showToast('Ingredient not found', true);
-      return false;
-    }
-
-    const reqId = `req-${Date.now()}`;
-    const payload = JSON.stringify({
-      reqId,
-      ingredientId: data.ingredientId,
-      quantityChange: data.quantityChange,
-      newStock: data.newStock,
-      reason: data.reason,
-      remarks: data.remarks,
-    });
-
-    try {
-      const client = getSupabase();
-      const txnPayload: any = {
-        ingredient_id: data.ingredientId,
-        txn_type: 'adjustment',
-        quantity: 0,
-        total_cost: 0,
-        reason: `ADJ_REQ:${payload}`,
-      };
-      if (isValidUuid(profile?.id)) {
-        txnPayload.created_by = profile.id;
-      }
-      
-      // Optimistic local update so UI reflects immediately before server sync
-      setTransactions((prev) => [{
-        id: `temp-${Date.now()}`,
-        created_at: new Date().toISOString(),
-        ...txnPayload,
-        profiles: { name: profile?.name || 'Staff' }
-      }, ...prev]);
-
-      const { error: txnErr } = await client.from('stock_transactions').insert(txnPayload); if (txnErr) throw txnErr;
-    } catch (e) {
-      showToast("Transaction DB error: " + (e.message || JSON.stringify(e)), true);
-      refreshDataFromSupabase();
-    }
-
-    showToast(`Stock adjustment request submitted to Hostel Incharge for ${ing.name}`);
-    return true;
-  };
-
-  const resolveStockAdjustment = async (reqId: string, status: 'approved' | 'denied', payload: any) => {
-    const payloadStr = JSON.stringify({ reqId, status });
-    try {
-      const client = getSupabase();
-      const txnPayload: any = {
-        ingredient_id: payload.ingredientId,
-        txn_type: 'adjustment',
-        quantity: 0,
-        total_cost: 0,
-        reason: `ADJ_RES:${payloadStr}`,
-      };
-      if (isValidUuid(profile?.id)) {
-        txnPayload.created_by = profile.id;
-      }
-      
-      setTransactions((prev) => [{
-        id: `temp-${Date.now()}`,
-        created_at: new Date().toISOString(),
-        ...txnPayload,
-        profiles: { name: profile?.name || 'Staff' }
-      }, ...prev]);
-
-      const { error: txnErr } = await client.from('stock_transactions').insert(txnPayload); if (txnErr) throw txnErr;
-    } catch (e) {
-      showToast("Approval DB error: " + (e.message || JSON.stringify(e)), true);
-      refreshDataFromSupabase();
-    }
-
-    if (status === 'approved') {
-      const todayStr = new Date().toISOString().split('T')[0];
-      const fullReason = payload.remarks ? `${payload.reason} - ${payload.remarks}` : payload.reason;
-      await stockAdjustment({
-        ingredientId: payload.ingredientId,
-        quantityChange: payload.quantityChange,
-        usageDate: todayStr,
-        reason: `[Approved Request] ${fullReason}`,
-      });
-    } else {
-      showToast('Stock adjustment request denied.');
-    }
-    return true;
   };
 
   // 4. Add Ingredient
@@ -1924,10 +1747,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logPurchaseBatch,
         logUsageBatch,
         updateIngredientConversions,
-        stockAdjustment,
-        requestStockAdjustment,
-        resolveStockAdjustment,
-        pendingAdjustmentRequests,
+        updateDailyUsageBatch,
         addIngredient,
         toggleIngredientActive,
         toggleIngredientTracksUsage,

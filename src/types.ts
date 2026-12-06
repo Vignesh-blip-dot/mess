@@ -103,25 +103,12 @@ export interface CoordinatorAssignment {
   created_by?: string;
 }
 
-export interface StockAdjustmentRequestPayload {
-  reqId: string;
-  ingredientId: string;
-  quantityChange: number;
-  newStock: number;
-  reason: string;
-  remarks: string;
-  created_at?: string;
-  created_by?: string;
-}
-
 export type PageId =
   | 'dashboard'
   | 'purchases'
   | 'ingredients'
   | 'log-purchase'
   | 'log-usage'
-  | 'adjustment'
-  | 'adjustment-requests'
   | 'add-ingredient'
   | 'daily-usage'
   | 'headcount'

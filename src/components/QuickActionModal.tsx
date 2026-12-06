@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, PlusCircle, MinusCircle, Sliders, Users, PackagePlus } from 'lucide-react';
+import { X, PlusCircle, MinusCircle, Users, PackagePlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PageId } from '../types';
 
@@ -69,19 +69,6 @@ export function QuickActionModal() {
             <div>
               <div className="text-sm font-bold text-[#131715]">Log Meal Usage</div>
               <div className="text-xs text-[#59635e]">Deduct breakfast, lunch, or dinner staples</div>
-            </div>
-          </button>
-
-          <button
-            onClick={() => handleSelect('adjustment')}
-            className="flex items-center gap-3 p-3 rounded-sm bg-[#ffffff] border border-[#e5e0d5] hover:bg-[#ffffff] active:scale-[0.99] text-left transition-all cursor-pointer touch-manipulation"
-          >
-            <div className="w-10 h-10 rounded-full bg-[#ffffff] text-[#131715] flex items-center justify-center shrink-0">
-              <Sliders size={20} />
-            </div>
-            <div>
-              <div className="text-sm font-bold text-[#131715]">Stock Adjustment</div>
-              <div className="text-xs text-[#59635e]">Stamp physical count correction with reason</div>
             </div>
           </button>
 

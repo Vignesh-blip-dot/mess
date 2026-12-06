@@ -253,8 +253,7 @@ export function IngredientsView() {
             </div>
             <IngredientNameDisplay name={missing.english} nameTelugu={missing.telugu} />
             <p>
-              This item will start with zero stock. Record a purchase or stock adjustment to add its
-              balance.
+              This item will start with zero stock. Record a purchase to add its balance.
             </p>
             <label>
               Unit

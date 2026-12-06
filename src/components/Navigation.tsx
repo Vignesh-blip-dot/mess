@@ -5,7 +5,6 @@ import {
   Package,
   PlusCircle,
   MinusCircle,
-  Sliders,
   Plus,
   CalendarDays,
   Users,
@@ -40,8 +39,6 @@ const ALL_NAV_ITEMS: NavItemDef[] = [
   { id: 'purchases', label: 'Purchase Register', icon: Receipt, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'log-purchase', label: 'Log a Purchase', icon: PlusCircle, roles: ['admin', 'coordinator'], needs: 'stock' },
   { id: 'log-usage', label: 'Log Meal Usage', icon: MinusCircle, roles: ['admin', 'coordinator'], needs: 'stock' },
-  { id: 'adjustment', label: 'Stock Adjustment', icon: Sliders, roles: ['admin', 'coordinator'], needs: 'stock' },
-  { id: 'adjustment-requests', label: 'Adjustment Requests', icon: ShieldCheck, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'daily-usage', label: 'Daily Stock Usage', icon: CalendarDays, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'headcount', label: 'Daily Headcount', icon: Users, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'report', label: 'Monthly Report', icon: FileText, roles: ['admin', 'incharge', 'coordinator'] },
@@ -65,7 +62,6 @@ export function Navigation() {
     credentialSource,
     refreshDataFromSupabase,
     showToast,
-    pendingAdjustmentRequests,
   } = useApp();
 
   const [isDrawerOpen, setDrawerOpen] = useState(false);
@@ -95,11 +91,6 @@ export function Navigation() {
     if (item.needs === 'stock' && profile.role === 'coordinator' && !hasStockEditAccess) return false;
     if (item.needs === 'full' && profile.role === 'coordinator' && !hasFullEditAccess) return false;
     return true;
-  }).map(item => {
-    if (item.id === 'adjustment-requests') {
-      return { ...item, badge: String(pendingAdjustmentRequests?.length || 0) };
-    }
-    return item;
   });
 
   const formattedDate = currentTime.toLocaleDateString('en-IN', {

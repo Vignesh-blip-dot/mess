@@ -149,6 +149,47 @@ await context.route('**/*', async (route) => {
         transactions: saved,
       });
     }
+    if (table === 'update_daily_usage') {
+      const payload = route.request().postDataJSON();
+      rpcCalls.push(payload);
+      const round3 = (n: number) => Math.round(n * 1000) / 1000;
+      const meal = payload.p_meal_type || null;
+      const removed = txns.filter(
+        (t) =>
+          t.txn_type === 'usage' &&
+          t.usage_date === payload.p_usage_date &&
+          (!meal || t.meal_type === meal),
+      );
+      const affectedIds = new Set<string>(removed.map((t) => t.ingredient_id));
+      for (const r of removed) {
+        const ing = ingredients.find((i) => i.id === r.ingredient_id);
+        if (ing) ing.current_stock = round3(ing.current_stock + -r.quantity);
+      }
+      txns = txns.filter((t) => !removed.includes(t));
+      const created = payload.p_items.map((item: any) => {
+        const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
+        affectedIds.add(ing.id);
+        ing.current_stock = round3(ing.current_stock - item.quantity);
+        return {
+          id: crypto.randomUUID(),
+          ingredient_id: ing.id,
+          txn_type: 'usage',
+          quantity: -item.quantity,
+          total_cost: item.quantity * ing.current_price,
+          usage_date: payload.p_usage_date,
+          meal_type: meal,
+          reason: payload.p_remarks,
+          created_at: new Date().toISOString(),
+          created_by: profile.id,
+        };
+      });
+      txns = [...created, ...txns];
+      return json({
+        deleted_ids: removed.map((r) => r.id),
+        transactions: created,
+        ingredients: [...affectedIds].map((id) => ingredients.find((i) => i.id === id)!),
+      });
+    }
     if (table === 'ingredients') return json(ingredients);
     if (table === 'ingredient_current_stock')
       return json(ingredients.map((i) => ({ ...i, ingredient_id: i.id })));
@@ -217,6 +258,10 @@ await context.route('**/*', async (route) => {
 });
 try {
   await page.goto(origin);
+  assert.equal(await page.locator('#nav-btn-adjustment').count(), 0);
+  assert.equal(await page.locator('#nav-btn-adjustment-requests').count(), 0);
+  assert.equal(await page.getByText('Stock Adjustment', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('Adjustment Requests', { exact: true }).count(), 0);
   await page.locator('#nav-btn-log-usage').click();
   await page.getByRole('heading', { name: 'Log Meal Usage', exact: true }).waitFor();
   assert.equal(await page.locator('.sheet-table tbody tr').count(), 24);
@@ -281,9 +326,23 @@ try {
   await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
   await page.locator('#nav-btn-daily-usage').click();
   await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
-  const gramRow = page.locator('.sheet-ingredient').filter({ hasText: '(Gram Flour)' });
-  assert.equal((await gramRow.locator('xpath=following-sibling::td[1]').innerText()).trim(), '19');
+  assert.equal(
+    await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).inputValue(),
+    '19',
+  );
+  assert.equal(
+    await page.locator(`[data-ingredient-id="${onion.id}"][data-part="minor"]`).inputValue(),
+    '300',
+  );
   assert.equal(txns.length, 3);
+  await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).fill('15');
+  await page.locator(`[data-ingredient-id="${gram.id}"][data-part="minor"]`).fill('500');
+  await page.locator(`[data-ingredient-id="${onion.id}"][data-part="minor"]`).fill('');
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await page.getByText('Daily usage updated. Stock has been recalculated.', { exact: true }).waitFor();
+  assert.equal(gram.current_stock, 84.5);
+  assert.equal(onion.current_stock, 100);
+  assert.equal(txns.length, 2);
   await page.locator('#nav-btn-ingredients').click();
   await page.getByRole('heading', { name: 'Ingredients & Stock', exact: true, level: 2 }).waitFor();
   assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
@@ -352,9 +411,14 @@ try {
     'PASS: desktop sheet, kg/g entry, failed save and retry, OCR autofill, daily aggregation, stock, print, mobile scrolling; no page errors.',
   );
 } catch (error) {
-  console.error('Browser state:', (await page.locator('body').innerText()).slice(-1400));
-  console.error('Page errors:', errors, 'RPC calls:', rpcCalls.length);
-  await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
+  console.error('Test failure:', error);
+  try {
+    console.error('Browser state:', (await page.locator('body').innerText({ timeout: 2000 })).slice(-1400));
+    console.error('Page errors:', errors, 'RPC calls:', rpcCalls.length);
+    await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
+  } catch {
+    console.error('Browser closed before diagnostic capture. Page errors:', errors, 'RPC calls:', rpcCalls.length);
+  }
   throw error;
 } finally {
   await browser.close();

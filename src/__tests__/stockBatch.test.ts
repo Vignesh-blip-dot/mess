@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { saveStockBatch } from '../lib/stockBatch';
+import { saveDailyUsageEdit, saveStockBatch } from '../lib/stockBatch';
 import { localDate } from '../lib/dailySheet';
 const batch = {
   kind: 'usage' as const,
@@ -53,5 +53,53 @@ describe('batch saves', () => {
         ),
       ).rejects.toThrow();
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('daily usage edit saves', () => {
+  const editReceipt = {
+    deleted_ids: ['t1'],
+    transactions: [{ id: 't2', quantity: -1.5 }],
+    ingredients: [{ id: 'rice', current_stock: 8.5 }],
+  };
+
+  it('calls update_daily_usage with merged items and preserves batch ID on retry', async () => {
+    const rpc = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Network error'))
+      .mockResolvedValue({ data: editReceipt, error: null });
+    const edit = {
+      usageDate: localDate(),
+      mealType: 'lunch' as const,
+      items: [
+        { ingredientId: 'rice', quantity: 1 },
+        { ingredientId: 'rice', quantity: 0.5 },
+      ],
+      remarks: '\nEdited qty',
+    };
+    await expect(saveDailyUsageEdit({ rpc } as any, edit, 'edit-user')).rejects.toThrow(
+      'Network error',
+    );
+    expect(await saveDailyUsageEdit({ rpc } as any, edit, 'edit-user')).toEqual(editReceipt);
+    expect(rpc.mock.calls[0][0]).toBe('update_daily_usage');
+    expect(rpc.mock.calls[0][1].p_items).toEqual([
+      { ingredient_id: 'rice', quantity: 1.5, total_cost: 0 },
+    ]);
+    expect(rpc.mock.calls[0][1].p_meal_type).toBe('lunch');
+    expect(rpc.mock.calls[0][1].p_remarks).toBe('\nEdited qty');
+    expect(rpc.mock.calls[0][1].p_batch_id).toBe(rpc.mock.calls[1][1].p_batch_id);
+  });
+
+  it('allows saving an empty item list to clear a date or meal usage', async () => {
+    const emptyReceipt = {
+      deleted_ids: ['t1'],
+      transactions: [],
+      ingredients: [{ id: 'rice', current_stock: 10 }],
+    };
+    const rpc = vi.fn().mockResolvedValue({ data: emptyReceipt, error: null });
+    expect(
+      await saveDailyUsageEdit({ rpc } as any, { usageDate: localDate(), items: [] }, 'clear-user'),
+    ).toEqual(emptyReceipt);
+    expect(rpc.mock.calls[0][1].p_items).toEqual([]);
   });
 });

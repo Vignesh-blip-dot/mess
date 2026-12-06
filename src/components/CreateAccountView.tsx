@@ -327,7 +327,7 @@ export function CreateAccountView() {
                   Mess Coordinator
                 </span>
                 <p className="text-[#59635e] leading-relaxed">
-                  Permitted to log purchases, record daily meal stock usage, and submit stock adjustments during their designated duty assignment windows.
+                  Permitted to log purchases and record or edit daily meal stock usage during their designated duty assignment windows.
                 </p>
               </div>
 

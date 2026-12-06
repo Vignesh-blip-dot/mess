@@ -10,13 +10,28 @@ let db: PGlite;
 let today: string;
 const query = async (sql: string, params: any[] = []) => (await db.query<any>(sql, params)).rows;
 const asUser = (id: string) => query("select set_config('request.jwt.claim.sub',$1,false)", [id]);
-const save = (items: any[], kind = 'usage', id = crypto.randomUUID(), date = today) =>
-  query('select public.record_mess_batch($1,$2,$3,$4::jsonb,null,null,$5) as result', [
+const save = (items: any[], kind = 'usage', id = crypto.randomUUID(), date = today, meal: string | null = null) =>
+  query('select public.record_mess_batch($1,$2,$3,$4::jsonb,$5,null,$6) as result', [
     id,
     kind,
     date,
     JSON.stringify(items),
+    meal,
     'Daily sheet note',
+  ]);
+const updateUsage = (
+  items: any[],
+  date = today,
+  meal: string | null = null,
+  remarks: string | null = 'Edited note',
+  id = crypto.randomUUID(),
+) =>
+  query('select public.update_daily_usage($1,$2,$3::jsonb,$4,$5) as result', [
+    id,
+    date,
+    JSON.stringify(items),
+    meal,
+    remarks,
   ]);
 const stock = async () =>
   (await query('select current_stock::float as stock from ingredients where id=$1', [rice]))[0]
@@ -145,6 +160,49 @@ describe('daily-sheet SQL migration and transactional writes', () => {
     );
     expect(await stock()).toBe(9.999);
     expect(await count('stock_transactions')).toBe(1);
+  });
+  it('updates and clears saved daily usage atomically while recalculating stock and daily totals', async () => {
+    await save([{ ingredient_id: rice, quantity: 2 }, { ingredient_id: sugar, quantity: 1 }], 'usage', crypto.randomUUID(), today, 'breakfast');
+    await save([{ ingredient_id: rice, quantity: 1 }], 'usage', crypto.randomUUID(), today, 'dinner');
+    expect(await stock()).toBe(7);
+
+    // Edit only breakfast (raise rice 2 -> 3, clear sugar 1 -> 0); dinner (rice 1) must stay untouched
+    const edited = (await updateUsage([{ ingredient_id: rice, quantity: 3 }], today, 'breakfast', 'Adjusted breakfast'))[0].result;
+    expect(edited.deleted_ids.length).toBe(2);
+    expect(edited.transactions.length).toBe(1);
+    expect(await stock()).toBe(6);
+    const sugarStock = (await query('select current_stock::float as stock from ingredients where id=$1', [sugar]))[0].stock;
+    expect(sugarStock).toBe(5);
+    expect((await query('select total_expenditure::float as cost from daily_summaries'))[0].cost).toBe(200);
+
+    // Reject insufficient stock without rolling partial state
+    await expect(updateUsage([{ ingredient_id: rice, quantity: 20 }], today, 'breakfast')).rejects.toThrow('Insufficient stock');
+    expect(await stock()).toBe(6);
+
+    // Clearing all entries for the day removes remaining transactions and zeroes total_expenditure
+    const cleared = (await updateUsage([], today, null, null))[0].result;
+    expect(cleared.deleted_ids.length).toBe(2);
+    expect(cleared.transactions).toEqual([]);
+    expect(await stock()).toBe(10);
+    expect(await count('stock_transactions')).toBe(0);
+    expect((await query('select total_expenditure::float as cost from daily_summaries'))[0].cost).toBe(0);
+  });
+  it('enforces role and coordinator duty window when editing saved daily usage', async () => {
+    await save([{ ingredient_id: rice, quantity: 1 }]);
+    await asUser(incharge);
+    await expect(updateUsage([{ ingredient_id: rice, quantity: 2 }])).rejects.toThrow('cannot edit');
+    await asUser(coordinator);
+    await expect(updateUsage([{ ingredient_id: rice, quantity: 2 }])).rejects.toThrow('cannot edit');
+    await query(
+      'insert into coordinator_assignments(user_id,duty_start_date,duty_end_date) values($1,$2::date - 10,$2::date - 2)',
+      [coordinator, today],
+    );
+    const graceDate = (await query('select ($1::date - 3)::text as d', [today]))[0].d;
+    await asUser(admin);
+    await save([{ ingredient_id: rice, quantity: 1 }], 'usage', crypto.randomUUID(), graceDate);
+    await asUser(coordinator);
+    await updateUsage([{ ingredient_id: rice, quantity: 2.5 }], graceDate);
+    expect(await stock()).toBe(6.5);
   });
 });
 
@@ -297,15 +355,21 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
       create function public.audit_log_trigger() returns trigger language plpgsql security definer set search_path = public as $$
       declare
         v_user uuid := auth.uid();
+        v_row jsonb := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
         v_is_grace boolean := false;
         v_highlight text;
       begin
-        if (to_jsonb(new) ->> 'txn_type') <> 'adjustment' then
-          v_is_grace := public.coordinator_access_level(nullif(to_jsonb(new) ->> 'created_by', '')::uuid) = 'grace';
+        if (v_row ->> 'txn_type') <> 'adjustment' then
+          v_is_grace := public.coordinator_access_level(nullif(v_row ->> 'created_by', '')::uuid) = 'grace';
         end if;
-        v_highlight := case when (to_jsonb(new) ->> 'txn_type') = 'adjustment' then 'adjustment' when v_is_grace then 'grace_edit' else null end;
+        v_highlight := case when (v_row ->> 'txn_type') = 'adjustment' then 'adjustment' when v_is_grace then 'grace_edit' else null end;
+        if tg_op = 'DELETE' then
+          insert into public.audit_log(user_id, action, entity_name, entity_id, before_value, reason, highlighted, highlight_reason)
+          values (v_user, 'delete', tg_table_name, old.id, v_row, (v_row ->> 'reason'), v_highlight is not null, v_highlight);
+          return old;
+        end if;
         insert into public.audit_log(user_id, action, entity_name, entity_id, after_value, reason, highlighted, highlight_reason)
-        values (v_user, 'insert', tg_table_name, new.id, to_jsonb(new), (to_jsonb(new) ->> 'reason'), v_highlight is not null, v_highlight);
+        values (v_user, lower(tg_op), tg_table_name, new.id, v_row, (v_row ->> 'reason'), v_highlight is not null, v_highlight);
         return new;
       end $$;
       create trigger trg_audit_stock_transactions after insert or update or delete on public.stock_transactions
@@ -423,5 +487,43 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
     expect(byName.get('Tomato Sauce').unit).toBe('bottle');
     expect(byName.get('Capsicum Sauce')).toBeUndefined();
     expect(byName.get('Chilli Sauce')).toEqual({ name: 'Chilli Sauce', name_telugu: 'చిల్లీ సాస్', unit: 'bottle' });
+  });
+
+  it('edits and clears saved usage in live dynamic-stock schema and records delete/insert audits', async () => {
+    await liveSave([{ ingredient_id: rice, quantity: 0.3 }, { ingredient_id: sugar, quantity: 1 }]);
+    expect(await liveStock()).toBe(9.7);
+
+    const editRes = (
+      await liveQuery('select public.update_daily_usage($1,$2,$3::jsonb,null,$4) as result', [
+        crypto.randomUUID(),
+        liveToday,
+        JSON.stringify([{ ingredient_id: rice, quantity: 0.5 }]),
+        '\nUpdated daily note',
+      ])
+    )[0].result;
+    expect(editRes.deleted_ids.length).toBe(2);
+    expect(editRes.transactions.length).toBe(1);
+    expect(await liveStock()).toBe(9.5);
+    expect(
+      Number(
+        (await liveQuery('select current_stock::float as stock from ingredient_current_stock where ingredient_id=$1', [sugar]))[0].stock,
+      ),
+    ).toBe(5);
+    expect(
+      Number((await liveQuery('select total_expenditure::float as exp from daily_expenditure_summary where usage_date=$1', [liveToday]))[0].exp),
+    ).toBe(25);
+
+    const auditActions = await liveQuery(
+      "select action, reason from audit_log where entity_name='stock_transactions'",
+    );
+    expect(auditActions.filter((a: any) => a.action === 'delete').length).toBe(2);
+    expect(
+      auditActions.filter((a: any) => a.action === 'insert' && a.reason === '\nUpdated daily note').length,
+    ).toBe(1);
+
+    await liveDb.exec(
+      readFileSync(new URL('../../scripts/sql/add_update_daily_usage_rpc.sql', import.meta.url), 'utf8'),
+    );
+    expect(await liveStock()).toBe(9.5);
   });
 });
