@@ -42,6 +42,28 @@ const items: Ingredient[] = [
     current_stock: 25,
     current_price: 48,
   },
+  {
+    ingredient_id: 'rice',
+    name: 'Rice',
+    name_telugu: 'బియ్యం',
+    category: 'provisions',
+    unit: 'bag',
+    active: true,
+    tracks_usage: true,
+    current_stock: 10,
+    current_price: 1350,
+  },
+  {
+    ingredient_id: 'oil',
+    name: 'Cooking Oil',
+    name_telugu: 'నూనె',
+    category: 'provisions',
+    unit: 'tin',
+    active: true,
+    tracks_usage: true,
+    current_stock: 10,
+    current_price: 2500,
+  },
 ];
 const mockResponse = (value: unknown) =>
   vi.mocked(callGeminiVisionJson).mockResolvedValue(JSON.stringify(value));
@@ -87,5 +109,19 @@ describe('usage sheet OCR adapter', () => {
     expect(result.items[1].matched_ingredient_id).toBe('');
     expect(result.items[2].matched_ingredient_id).toBe('ragi');
     expect(result.items[2].quantity).toBe(3);
+  });
+  it('maps generic kg/litre column readings to bag/tin/bottle catalog units when non-convertible', async () => {
+    mockResponse({
+      usage_date: '2026-11-23',
+      items: [
+        { raw_name: 'బియ్యం', matched_ingredient_id: 'rice', quantity: 7, unit: 'kg', confidence: 0.95 },
+        { raw_name: 'నూనె', matched_ingredient_id: 'oil', quantity: 4, unit: 'litre', confidence: 0.95 },
+      ],
+    });
+    const result = await scanMealUsageSheet(new Blob(), items);
+    expect(result.items.map((i) => [i.matched_ingredient_id, i.quantity, i.unit])).toEqual([
+      ['rice', 7, 'bag'],
+      ['oil', 4, 'tin'],
+    ]);
   });
 });

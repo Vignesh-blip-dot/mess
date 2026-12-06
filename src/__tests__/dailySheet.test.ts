@@ -73,6 +73,7 @@ describe('printed daily sheet', () => {
     expect(rows.flat().some((s) => s?.ingredient?.ingredient_id === 'b')).toBe(false);
     expect(matchSheetItem({ name: 'Black Pepper Powder' })?.key).toBe('black-pepper-powder');
     expect(matchSheetItem({ name: 'Coriander Powder' })?.key).toBe('coriander-powder');
+    expect(matchSheetItem({ name: 'Magaj (Dosapappu)' })?.key).toBe('melon-seeds');
   });
 });
 

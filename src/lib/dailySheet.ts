@@ -109,7 +109,7 @@ export const SHEET_COLUMNS: SheetItem[][] = [
     item('potatoes', 'బంగాళాదుంపలు', 'Potatoes', 'potato', 'fresh potatoes aloo'),
     item('cumin', 'జీలకర్ర', 'Cumin Seeds', 'jeera', 'cumin'),
     item('garlic', 'వెల్లుల్లి', 'Garlic'),
-    item('melon-seeds', 'దోసపప్పు', 'Melon Seeds', 'దోస పప్పు', 'magaz'),
+    item('melon-seeds', 'దోసపప్పు', 'Melon Seeds', 'దోస పప్పు', 'magaz', 'magaj', 'dosapappu', 'magaj dosapappu', 'watermelon seeds'),
     item('sambar-masala', 'సాంబారు మసాలా', 'Sambar Masala', 'sambar powder', 'సాంబార్ పొడి'),
     item('tamarind', 'చింతపండు', 'Tamarind'),
     item('green-peas', 'గ్రీన్ బఠాణి', 'Green Peas', 'గ్రీన్ బఠాణీ', 'పచ్చి బఠానీలు', 'peas', 'బఠాణీ'),

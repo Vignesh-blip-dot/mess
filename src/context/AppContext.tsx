@@ -1,4 +1,4 @@
-import { isTrackedSheetIngredient, trackedSheetIngredients } from '../lib/dailySheet';
+import { isTrackedSheetIngredient, localDate, trackedSheetIngredients } from '../lib/dailySheet';
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   UserProfile,
@@ -342,7 +342,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        const today = new Date().toISOString().split('T')[0];
+        const today = localDate();
         const activeDuty = assignmentsList.find(
           (a) => a.user_id === userId && a.duty_start_date <= today && a.duty_end_date >= today
         );
@@ -350,8 +350,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         const graceDuty = assignmentsList.find((a) => {
           if (a.user_id !== userId) return false;
-          const end = new Date(a.duty_end_date);
-          const graceEnd = new Date(end.getTime() + 15 * 86400000).toISOString().split('T')[0];
+          const end = new Date(`${a.duty_end_date}T00:00:00Z`);
+          const graceEnd = new Date(end.getTime() + 15 * 86400000).toISOString().slice(0, 10);
           return a.duty_end_date < today && today <= graceEnd;
         });
         if (graceDuty) return 'grace';
@@ -1746,7 +1746,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       prev.map((p) => (p.id === id ? { ...p, active: false } : p))
     );
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDate();
     setAssignments((prev) =>
       prev.filter((a) => !(a.user_id === id && a.duty_start_date > today))
     );

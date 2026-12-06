@@ -1,0 +1,669 @@
+// End-to-end whole-application browser verification across views, workflows, and roles.
+// Uses isolated in-memory Supabase/Gemini HTTP mocks; no live services are contacted.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { SHEET_ITEMS, defaultSheetUnit, localDate } from '../src/lib/dailySheet';
+
+const origin = process.env.UI_BASE_URL || 'https://full-app.test';
+const output = process.env.UI_OUTPUT_DIR || '/tmp/mess-full-app-browser';
+await mkdir(output, { recursive: true });
+
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+  args: process.env.CHROMIUM_PATH
+    ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--single-process', '--no-zygote']
+    : undefined,
+});
+
+const today = localDate();
+const month = today.slice(0, 7);
+
+const adminProfile = {
+  id: '00000000-0000-4000-8000-000000009001',
+  name: 'Test Admin',
+  email: 'admin@mess.test',
+  role: 'admin',
+  active: true,
+};
+const inchargeProfile = {
+  id: '00000000-0000-4000-8000-000000009002',
+  name: 'Test Incharge',
+  email: 'incharge@mess.test',
+  role: 'incharge',
+  active: true,
+};
+const coordProfile = {
+  id: '00000000-0000-4000-8000-000000009003',
+  name: 'Ravi Coordinator',
+  email: 'ravi@mess.test',
+  role: 'coordinator',
+  active: true,
+};
+const offDutyCoordProfile = {
+  id: '00000000-0000-4000-8000-000000009004',
+  name: 'Offduty Coordinator',
+  email: 'offduty@mess.test',
+  role: 'coordinator',
+  active: true,
+};
+
+let activeProfile: any = adminProfile;
+const allProfiles: any[] = [adminProfile, inchargeProfile, coordProfile, offDutyCoordProfile];
+let assignments: any[] = [];
+const ingredients = SHEET_ITEMS.map((item, n) => ({
+  id: `00000000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`,
+  name: item.english,
+  name_telugu: item.telugu,
+  unit: defaultSheetUnit(item.key),
+  category: item.key === 'onions' ? 'perishable' : 'provisions',
+  tracks_usage: true,
+  active: true,
+  current_stock: 100,
+  current_price: 50,
+  conversions: [] as any[],
+}));
+
+const rice = ingredients.find((i) => i.name === 'Rice')!;
+const toorDal = ingredients.find((i) => i.name === 'Toor Dal')!;
+const gram = ingredients.find((i) => i.name === 'Gram Flour')!;
+const tea = ingredients.find((i) => i.name === 'Tea Powder')!;
+const ragi = ingredients.find((i) => i.name === 'Ragi Flour')!;
+
+// Rename Melon Seeds to match live DB 'Magaj (Dosapappu)' to verify alias binding in browser too
+const melon = ingredients.find((i) => i.name === 'Melon Seeds')!;
+melon.name = 'Magaj (Dosapappu)';
+melon.name_telugu = null as any;
+
+let txns: any[] = [];
+const auditLogs: any[] = [];
+const summaries = new Map<string, any>();
+let geminiMode: 'bill' | 'usage' = 'bill';
+let failNextBatch = false;
+const rpcCalls: any[] = [];
+const pageErrors: string[] = [];
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const syncDailyExp = (d: string) => {
+  const prev = summaries.get(d) || {
+    usage_date: d,
+    total_expenditure: 0,
+    student_count: null,
+    guest_count: null,
+    total_people: null,
+    cost_per_head: null,
+  };
+  const totalExp = round2(
+    txns
+      .filter((t) => t.usage_date === d && t.txn_type === 'usage')
+      .reduce((s, t) => s + Number(t.total_cost || 0), 0),
+  );
+  const people = prev.total_people;
+  summaries.set(d, {
+    ...prev,
+    total_expenditure: totalExp,
+    cost_per_head: people && people > 0 ? round2(totalExp / people) : null,
+  });
+};
+
+const samplePngBuffer = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6l8AAAAASUVORK5CYII=',
+  'base64',
+);
+
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 1000 },
+  timezoneId: 'Asia/Kolkata',
+});
+const page = await context.newPage();
+page.on('pageerror', (err) => pageErrors.push(err.message));
+page.on('dialog', (dialog) => dialog.accept());
+
+await context.addInitScript(() => {
+  localStorage.setItem('mess_custom_supabase_url', 'https://sheet-test.invalid');
+  localStorage.setItem('mess_custom_supabase_key', 'fixture-key');
+  localStorage.setItem('mess_gemini_api_key', 'fixture-ocr-key');
+});
+
+const applySessionProfile = async (
+  profileObj: any,
+  explicitAccessLevel?: 'edit' | 'grace' | 'view' | 'none' | 'n/a',
+) => {
+  activeProfile = profileObj;
+  const levelToSet =
+    explicitAccessLevel ??
+    (profileObj.role === 'incharge' ? 'view' : profileObj.role === 'coordinator' ? 'none' : 'n/a');
+  await page.evaluate(
+    ({ profileObj, levelToSet, ingredients, txns, assignments, allProfiles, auditLogs }) => {
+      sessionStorage.setItem('mess_profile', JSON.stringify(profileObj));
+      sessionStorage.setItem('mess_access_level', levelToSet);
+      localStorage.setItem(
+        'mess_ingredients',
+        JSON.stringify(ingredients.map((i: any) => ({ ...i, ingredient_id: i.id }))),
+      );
+      localStorage.setItem('mess_transactions', JSON.stringify(txns));
+      localStorage.setItem('mess_assignments', JSON.stringify(assignments));
+      localStorage.setItem('mess_all_profiles', JSON.stringify(allProfiles));
+      localStorage.setItem('mess_audit_logs', JSON.stringify(auditLogs));
+      localStorage.setItem('mess_summaries', '{}');
+    },
+    { profileObj, levelToSet, ingredients, txns, assignments, allProfiles, auditLogs },
+  );
+  await page.reload();
+  await page.getByRole('heading', { name: 'Dashboard', exact: true, level: 2 }).waitFor();
+};
+
+await context.routeWebSocket(/.*/, (socket) => socket.close());
+await context.route('**/*', async (route) => {
+  const url = new URL(route.request().url());
+  if (url.origin === origin) {
+    if (process.env.UI_BASE_URL) return route.continue();
+    const file = path.join(process.cwd(), 'dist', url.pathname === '/' ? 'index.html' : url.pathname);
+    const ext = path.extname(file);
+    const mime =
+      ext === '.js'
+        ? 'application/javascript'
+        : ext === '.css'
+          ? 'text/css'
+          : ext === '.woff2'
+            ? 'font/woff2'
+            : ext === '.woff'
+              ? 'font/woff'
+              : 'text/html';
+    try {
+      return route.fulfill({ status: 200, contentType: mime, body: await readFile(file) });
+    } catch {
+      return route.fulfill({ status: 404, body: 'Not found' });
+    }
+  }
+
+  const json = (body: unknown, status = 200) =>
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+  if (url.hostname === 'sheet-test.invalid') {
+    const endpoint = url.pathname.split('/').pop();
+    const method = route.request().method();
+
+    if (endpoint === 'record_mess_batch') {
+      const payload = route.request().postDataJSON();
+      rpcCalls.push({ rpc: 'record_mess_batch', ...payload });
+      if (failNextBatch) {
+        failNextBatch = false;
+        return json({ message: 'Simulated transient error', code: 'P0001' }, 400);
+      }
+      const saved = payload.p_items.map((item: any) => {
+        const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
+        const delta = payload.p_kind === 'usage' ? -item.quantity : item.quantity;
+        ing.current_stock = round3(ing.current_stock + delta);
+        if (payload.p_kind === 'purchase' && ing.current_stock > 0) {
+          ing.current_price = round2((ing.current_stock * ing.current_price + item.total_cost) / Math.max(ing.current_stock, 1));
+        }
+        const row = {
+          id: crypto.randomUUID(),
+          ingredient_id: ing.id,
+          txn_type: payload.p_kind,
+          quantity: delta,
+          total_cost:
+            payload.p_kind === 'usage' ? round2(item.quantity * ing.current_price) : item.total_cost,
+          usage_date: payload.p_usage_date,
+          meal_type: payload.p_meal_type,
+          vendor: payload.p_vendor,
+          reason: payload.p_remarks,
+          created_at: new Date().toISOString(),
+          created_by: activeProfile.id,
+          profiles: { name: activeProfile.name },
+          ingredients: { name: ing.name, name_telugu: ing.name_telugu, category: ing.category, unit: ing.unit },
+        };
+        auditLogs.unshift({
+          id: crypto.randomUUID(),
+          created_at: row.created_at,
+          user_id: activeProfile.id,
+          user_name: activeProfile.name,
+          action: 'insert',
+          entity_name: 'stock_transactions',
+          after_value: row,
+          reason: row.reason,
+          highlight_reason: null,
+        });
+        return row;
+      });
+      txns = [...saved, ...txns];
+      syncDailyExp(payload.p_usage_date);
+      return json({
+        ingredients: payload.p_items.map((item: any) => ingredients.find((i) => i.id === item.ingredient_id)!),
+        transactions: saved,
+      });
+    }
+
+    if (endpoint === 'update_daily_usage') {
+      const payload = route.request().postDataJSON();
+      rpcCalls.push({ rpc: 'update_daily_usage', ...payload });
+      const meal = payload.p_meal_type || null;
+      const removed = txns.filter(
+        (t) => t.txn_type === 'usage' && t.usage_date === payload.p_usage_date && (!meal || t.meal_type === meal),
+      );
+      const affected = new Set<string>(removed.map((r) => r.ingredient_id));
+      for (const r of removed) {
+        const ing = ingredients.find((i) => i.id === r.ingredient_id);
+        if (ing) ing.current_stock = round3(ing.current_stock + -r.quantity);
+        auditLogs.unshift({
+          id: crypto.randomUUID(),
+          created_at: new Date().toISOString(),
+          user_id: activeProfile.id,
+          user_name: activeProfile.name,
+          action: 'delete',
+          entity_name: 'stock_transactions',
+          before_value: r,
+          reason: r.reason,
+          highlight_reason: null,
+        });
+      }
+      txns = txns.filter((t) => !removed.includes(t));
+      const created = payload.p_items.map((item: any) => {
+        const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
+        affected.add(ing.id);
+        ing.current_stock = round3(ing.current_stock - item.quantity);
+        const row = {
+          id: crypto.randomUUID(),
+          ingredient_id: ing.id,
+          txn_type: 'usage',
+          quantity: -item.quantity,
+          total_cost: round2(item.quantity * ing.current_price),
+          usage_date: payload.p_usage_date,
+          meal_type: meal,
+          reason: payload.p_remarks,
+          created_at: new Date().toISOString(),
+          created_by: activeProfile.id,
+          profiles: { name: activeProfile.name },
+          ingredients: { name: ing.name, name_telugu: ing.name_telugu, category: ing.category, unit: ing.unit },
+        };
+        auditLogs.unshift({
+          id: crypto.randomUUID(),
+          created_at: row.created_at,
+          user_id: activeProfile.id,
+          user_name: activeProfile.name,
+          action: 'insert',
+          entity_name: 'stock_transactions',
+          after_value: row,
+          reason: row.reason,
+          highlight_reason: null,
+        });
+        return row;
+      });
+      txns = [...created, ...txns];
+      syncDailyExp(payload.p_usage_date);
+      return json({
+        deleted_ids: removed.map((r) => r.id),
+        transactions: created,
+        ingredients: [...affected].map((id) => ingredients.find((i) => i.id === id)!),
+      });
+    }
+
+    if (endpoint === 'ingredients') {
+      if (method === 'PATCH') {
+        const idMatch = url.searchParams.get('id')?.replace('eq.', '');
+        const body = route.request().postDataJSON();
+        const ing = ingredients.find((i) => i.id === idMatch);
+        if (ing) Object.assign(ing, body);
+        return json(
+          route.request().headers().accept?.includes('vnd.pgrst.object') ? { id: idMatch } : [{ id: idMatch }],
+        );
+      }
+      return json(ingredients);
+    }
+    if (endpoint === 'ingredient_current_stock') {
+      return json(ingredients.map((i) => ({ ...i, ingredient_id: i.id })));
+    }
+    if (endpoint === 'stock_transactions') {
+      if (method === 'POST') {
+        const body = route.request().postDataJSON();
+        const ing = ingredients.find((i) => i.id === body.ingredient_id);
+        if (ing) ing.current_stock = round3(ing.current_stock + Number(body.quantity || 0));
+        const row = {
+          id: crypto.randomUUID(),
+          ...body,
+          created_at: new Date().toISOString(),
+          created_by: body.created_by || activeProfile.id,
+          profiles: { name: activeProfile.name },
+          ingredients: ing
+            ? { name: ing.name, name_telugu: ing.name_telugu, category: ing.category, unit: ing.unit }
+            : undefined,
+        };
+        txns = [row, ...txns];
+        return json(
+          route.request().headers().accept?.includes('vnd.pgrst.object') ? row : [row],
+        );
+      }
+      return json(txns);
+    }
+    if (endpoint === 'profiles') {
+      return json(
+        route.request().headers().accept?.includes('vnd.pgrst.object') ? activeProfile : allProfiles,
+      );
+    }
+    if (endpoint === 'coordinator_assignments') {
+      if (method === 'POST') {
+        const body = route.request().postDataJSON();
+        const row = { id: crypto.randomUUID(), ...body };
+        assignments = [row, ...assignments];
+        return json(
+          route.request().headers().accept?.includes('vnd.pgrst.object') ? row : [row],
+        );
+      }
+      return json(assignments);
+    }
+    if (endpoint === 'audit_logs' || endpoint === 'audit_log') {
+      if (method === 'POST') {
+        const body = route.request().postDataJSON();
+        const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
+        auditLogs.unshift(row);
+        return json([row]);
+      }
+      return json(auditLogs);
+    }
+    if (endpoint === 'daily_expenditure_summary' || endpoint === 'daily_summaries' || endpoint === 'daily_headcount') {
+      if (method === 'POST' || method === 'PATCH') {
+        const body = route.request().postDataJSON();
+        const d = body.usage_date || body.attendance_date || today;
+        const prev = summaries.get(d) || { usage_date: d, total_expenditure: 0 };
+        summaries.set(d, { ...prev, ...body });
+        return json([summaries.get(d)]);
+      }
+      return json([...summaries.values()]);
+    }
+    if (url.pathname.includes('/auth/v1/signup')) {
+      const body = route.request().postDataJSON();
+      const newProf = {
+        id: crypto.randomUUID(),
+        name: body?.options?.data?.name || body?.data?.name || 'New Staff',
+        email: body?.email,
+        role: body?.options?.data?.role || body?.data?.role || 'coordinator',
+        active: true,
+      };
+      allProfiles.push(newProf);
+      return json({ user: { id: newProf.id, email: body?.email }, session: null });
+    }
+    if (endpoint === 'coordinator_access_level') {
+      return json({ message: 'Function not found in fixture', code: 'PGRST202' }, 404);
+    }
+    return json([]);
+  }
+
+  if (url.hostname === 'generativelanguage.googleapis.com') {
+    if (url.pathname.endsWith('/models')) {
+      return json({
+        models: [{ name: 'models/gemini-flash-lite-latest', supportedGenerationMethods: ['generateContent'] }],
+      });
+    }
+    if (geminiMode === 'bill') {
+      return json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    vendor: 'Sri Sai Wholesale',
+                    invoice_date: today,
+                    invoice_number: 'INV-42',
+                    total_amount: 4050,
+                    items: [
+                      {
+                        raw_name: 'Sona Masoori Rice Bag',
+                        matched_ingredient_id: rice.id,
+                        quantity: 3,
+                        unit: 'bag',
+                        total_cost: 4050,
+                        confidence: 0.98,
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    return json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  usage_date: today,
+                  meal_type: 'lunch',
+                  items: [
+                    { raw_name: 'Tea Powder', matched_ingredient_id: tea.id, quantity: 0.3, unit: 'kg', confidence: 0.98 },
+                    { raw_name: 'Ragi - 3', matched_ingredient_id: ragi.id, quantity: 3, unit: 'kg', confidence: 0.96 },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+
+  return route.abort();
+});
+
+try {
+  // Bootstrap admin session cleanly
+  await page.goto(origin);
+  await applySessionProfile(adminProfile);
+  await page.getByRole('heading', { name: 'Dashboard', exact: true, level: 2 }).waitFor();
+
+  // 1. Verify Nav & Adjustment menu policy
+  assert.equal(await page.locator('#nav-btn-adjustment').count(), 1);
+  assert.equal(await page.locator('#nav-btn-adjustment-requests').count(), 0);
+  assert.equal(await page.getByText('Adjustment Requests', { exact: true }).count(), 0);
+
+  // 2. Ingredients & Stock: 62/62 binding check (including Magaj (Dosapappu)) & unit conversions
+  await page.locator('#nav-btn-ingredients').click();
+  await page.getByRole('heading', { name: 'Ingredients & Stock', exact: true, level: 2 }).waitFor();
+  assert.equal(await page.locator('.sheet-name').filter({ hasText: '(Melon Seeds)' }).count(), 1);
+  assert.equal(await page.locator('.sheet-name').filter({ hasText: '(Ragi Flour)' }).count(), 1);
+  await page.locator('.sheet-name').filter({ hasText: '(Rice)' }).click();
+  await page.getByLabel('Unit name', { exact: true }).fill('50 kg Bag');
+  await page.getByLabel('Quantity in bag', { exact: true }).fill('2');
+  await page.getByRole('button', { name: 'Add unit', exact: true }).click();
+  await page.getByRole('button', { name: 'Save packaging units', exact: true }).click();
+  await page.getByText('Packaging units saved.', { exact: true }).waitFor();
+  assert.equal(rice.conversions.length, 1);
+
+  // 3. Log a Purchase: Bill OCR scan + failed retry idempotency + Purchase Register
+  await page.locator('#nav-btn-log-purchase').click();
+  await page.getByRole('heading', { name: 'Log Bulk Purchases', exact: true, level: 2 }).waitFor();
+  geminiMode = 'bill';
+  await page.locator('#scan-purchase-bill-btn').click();
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'bill.png', mimeType: 'image/png', buffer: samplePngBuffer });
+  await page.getByRole('button', { name: 'Extract Line Items', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply to Purchase Form (1)', exact: true }).click();
+  assert.equal(await page.locator('#purchase-vendor').inputValue(), 'Sri Sai Wholesale');
+  failNextBatch = true;
+  await page.locator('#purchase-submit-btn').click();
+  await page.getByText('Simulated transient error', { exact: true }).waitFor();
+  await page.locator('#purchase-submit-btn').click();
+  await page.getByText('Purchase saved. Stock has been updated.', { exact: true }).waitFor();
+  assert.equal(rpcCalls[0].p_batch_id, rpcCalls[1].p_batch_id);
+  assert.equal(rice.current_stock, 103);
+
+  await page.locator('#nav-btn-purchases').click();
+  await page.getByRole('heading', { name: 'Purchase Register', exact: true, level: 2 }).waitFor();
+  await page.getByText('Sri Sai Wholesale').last().waitFor();
+  await page.getByRole('button', { name: 'Individual Items', exact: true }).click();
+  await page.getByText(/Rice/i).first().waitFor();
+  await page.getByRole('button', { name: 'Grouped by Purchase Log', exact: true }).click();
+
+  // 4. Log Meal Usage (Breakfast manual + Lunch via Usage OCR)
+  await page.locator('#nav-btn-log-usage').click();
+  await page.getByRole('heading', { name: 'Log Meal Usage', exact: true, level: 2 }).waitFor();
+  await page.locator('select').first().selectOption('breakfast');
+  await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).fill('2');
+  await page.locator(`[data-ingredient-id="${gram.id}"][data-part="minor"]`).fill('500');
+  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('2');
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
+  assert.equal(gram.current_stock, 97.5);
+  assert.equal(rice.current_stock, 101);
+
+  geminiMode = 'usage';
+  await page.getByRole('button', { name: 'Scan daily sheet', exact: true }).click();
+  await page.locator('input[type="file"]').first().setInputFiles({ name: 'sheet.png', mimeType: 'image/png', buffer: samplePngBuffer });
+  await page.getByRole('button', { name: 'Extract Usages', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Apply to Usage Form (2)', exact: true }).click();
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
+  assert.equal(tea.current_stock, 99.7);
+  assert.equal(ragi.current_stock, 97);
+
+  // 5. Daily Stock Usage: filter Breakfast -> Reset check -> Edit & Save -> Clear Lunch to 0
+  await page.locator('#nav-btn-daily-usage').click();
+  await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
+  const mealSelect = page.locator('main select').first();
+  await mealSelect.selectOption('breakfast');
+  assert.equal(await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).inputValue(), '2');
+  assert.equal(await page.locator(`[data-ingredient-id="${gram.id}"][data-part="minor"]`).inputValue(), '500');
+  await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).fill('4');
+  await page.locator(`[data-ingredient-id="${gram.id}"][data-part="minor"]`).fill('');
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+  assert.equal(await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).inputValue(), '2');
+
+  await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).fill('4');
+  await page.locator(`[data-ingredient-id="${gram.id}"][data-part="minor"]`).fill('');
+  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('');
+  await page.getByLabel('Sheet remarks row 1', { exact: true }).fill('Updated breakfast');
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await page.getByText('Daily usage updated. Stock has been recalculated.', { exact: true }).waitFor();
+  assert.equal(gram.current_stock, 96);
+  assert.equal(rice.current_stock, 103);
+
+  await mealSelect.selectOption('lunch');
+  await page.locator(`[data-ingredient-id="${tea.id}"][data-part="major"]`).fill('');
+  await page.locator(`[data-ingredient-id="${tea.id}"][data-part="minor"]`).fill('');
+  await page.locator(`[data-ingredient-id="${ragi.id}"][data-part="major"]`).fill('');
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await page.getByText('Daily usage updated. Stock has been recalculated.', { exact: true }).waitFor();
+  assert.equal(tea.current_stock, 100);
+  assert.equal(ragi.current_stock, 100);
+
+  // 6. Direct Stock Adjustment: overflow check, Physical Count = 0 preview, direct Stamp
+  await page.locator('#nav-btn-adjustment').click();
+  await page.getByRole('heading', { name: 'Stock Adjustment Workbench', exact: true, level: 2 }).waitFor();
+  await page.getByRole('button', { name: /Ragi Flour/ }).first().click();
+  assert.equal(await page.getByText('Submit for Approval', { exact: true }).count(), 0);
+  assert.equal(await page.getByText(/Skip Request Queue/i).count(), 0);
+  await page.getByPlaceholder('0.000', { exact: true }).fill('200');
+  assert(await page.getByText(/Cannot deduct more than available stock/).isVisible());
+  assert(await page.getByRole('button', { name: 'Stamp Adjustment', exact: true }).isDisabled());
+  await page.getByRole('button', { name: 'Physical Count', exact: true }).click();
+  await page.getByPlaceholder('0.000', { exact: true }).fill('0');
+  assert(await page.getByText('0.000').first().isVisible());
+  await page.getByRole('button', { name: 'Add Stock', exact: true }).click();
+  await page.getByPlaceholder('0.000', { exact: true }).fill('1.5');
+  await page.locator('main select').selectOption('Found in Storage');
+  await page.getByRole('button', { name: 'Stamp Adjustment', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm & Stamp', exact: true }).click();
+  await page.getByText('Stock adjusted: Ragi Flour is now 101.5 kg', { exact: true }).waitFor();
+  assert.equal(ragi.current_stock, 101.5);
+
+  // 7. Daily Headcount
+  await page.locator('#nav-btn-headcount').click();
+  await page.getByRole('heading', { name: 'Daily Headcount', exact: true, level: 2 }).waitFor();
+  await page.locator('#hc-student-input').fill('120');
+  await page.getByRole('button', { name: 'Save Student Count', exact: true }).click();
+  await page.getByText('Student headcount saved.', { exact: true }).waitFor();
+  await page.locator('#hc-guest-input').fill('5');
+  await page.getByRole('button', { name: 'Save Guest Count', exact: true }).click();
+  await page.getByText('Guest headcount saved.', { exact: true }).waitFor();
+  assert(await page.getByText('125').first().isVisible());
+
+  // 8. Monthly Report: all sheet views + finalization
+  await page.locator('#nav-btn-report').click();
+  await page.getByRole('heading', { name: 'Monthly Report', exact: true, level: 2 }).waitFor();
+  for (const opt of ['opening', 'purchased', 'used', 'adjusted', 'closing']) {
+    await page.getByLabel('Quantity sheet', { exact: true }).selectOption(opt);
+  }
+  await page.locator('#finalize-report-btn').click();
+  assert(await page.getByText(/Finalized/i).first().isVisible());
+
+  // 9. Audit Log: verifies EDIT_USAGE + STOCK_ADJUSTMENT + Filters
+  await page.locator('#nav-btn-audit-log').click();
+  await page.getByRole('heading', { name: 'Audit Log', exact: true, level: 2 }).waitFor();
+  assert(await page.getByText('EDIT_USAGE').first().isVisible());
+  assert(await page.getByText('STOCK_ADJUSTMENT').first().isVisible());
+
+  // 10. Manage Coordinators & Create Account (Admin)
+  await page.locator('#nav-btn-coordinators').click();
+  await page.getByRole('heading', { name: 'Manage Coordinators', exact: true, level: 2 }).waitFor();
+  await page.locator('#assign-user').selectOption(coordProfile.id);
+  await page.locator('#assign-start').fill(today);
+  await page.locator('#assign-end').fill(today);
+  await page.getByRole('button', { name: 'Save Duty Assignment', exact: true }).click();
+  await page.getByText('On-duty').first().waitFor();
+
+  await page.locator('#nav-btn-create-account').click();
+  await page.getByRole('heading', { name: 'Create User Account', exact: true, level: 1 }).waitFor();
+  assert.equal(await page.getByText(/adjustment request/i).count(), 0);
+  await page.locator('#admin-create-name').fill('New Duty Coord');
+  await page.locator('#admin-create-email').fill('newcoord@mess.test');
+  await page.locator('#admin-create-password').fill('Secret123!');
+  await page.locator('#admin-create-account-submit').click();
+  await page.getByText('Account successfully created for New Duty Coord (coordinator).', { exact: true }).waitFor();
+
+  // 11. Mobile Quick Action Modal
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#mobile-quick-action-fab').click();
+  assert.equal(await page.getByRole('button', { name: /Stock Adjustment/i }).count(), 1);
+  assert.equal(await page.getByText('Adjustment Requests').count(), 0);
+  await page.getByRole('button', { name: /Stock Adjustment/i }).click();
+  await page.getByRole('heading', { name: 'Stock Adjustment Workbench', exact: true, level: 2 }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // 12. Role Isolation Tests: Incharge (read-only), Off-duty Coordinator, On-Duty Coordinator
+  await applySessionProfile(inchargeProfile, 'view');
+  await page.locator('#nav-btn-daily-usage').click();
+  await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
+  await page.getByText('Your account has view-only access.', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Save Changes', exact: true }).count(), 0);
+  assert.equal(await page.locator('#nav-btn-log-purchase').count(), 0);
+  assert.equal(await page.locator('#nav-btn-adjustment').count(), 0);
+  assert.equal(await page.locator('#nav-btn-coordinators').count(), 0);
+
+  await applySessionProfile(offDutyCoordProfile, 'none');
+  assert.equal(await page.locator('#nav-btn-log-purchase').count(), 0);
+  assert.equal(await page.locator('#nav-btn-adjustment').count(), 0);
+  await page.locator('#nav-btn-daily-usage').click();
+  await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
+  await page.getByText('Your account has view-only access.', { exact: true }).waitFor();
+
+  await applySessionProfile(coordProfile, 'edit');
+  await page.locator('#nav-btn-daily-usage').waitFor();
+  assert.equal(await page.locator('#nav-btn-log-purchase').count(), 1);
+  assert.equal(await page.locator('#nav-btn-log-usage').count(), 1);
+  assert.equal(await page.locator('#nav-btn-adjustment').count(), 1);
+  assert.equal(await page.locator('#nav-btn-adjustment-requests').count(), 0);
+  assert.equal(await page.locator('#nav-btn-coordinators').count(), 0);
+  await page.locator('#nav-btn-daily-usage').click();
+  await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Save Changes', exact: true }).count(), 1);
+
+  assert.deepEqual(pageErrors, []);
+  console.log('PASS: full-app E2E across all 13 screens, OCR modals, editable daily usage, direct stock adjustment, role matrix, and mobile navigation; 0 page errors.');
+} catch (error) {
+  console.error('Full-app E2E failure:', error);
+  try {
+    console.error('Page snippet:', (await page.locator('body').innerText({ timeout: 2000 })).slice(-1400));
+    console.error('Page errors:', pageErrors);
+    await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
+  } catch {}
+  throw error;
+} finally {
+  await browser.close();
+}

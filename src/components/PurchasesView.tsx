@@ -16,7 +16,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { StockTransaction } from '../types';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
-import { isTrackedSheetIngredient } from '../lib/dailySheet';
+import { isTrackedSheetIngredient, localDate } from '../lib/dailySheet';
 
 interface PurchaseBatchGroup {
   batchKey: string;
@@ -107,7 +107,7 @@ export function PurchasesView() {
       // 3. Date filtering
       const txnDate = t.usage_date || t.created_at.split('T')[0];
       if (dateFilterMode === 'today') {
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = localDate();
         if (txnDate !== todayStr) return false;
       } else if (dateFilterMode === 'this_month') {
         if (!txnDate.startsWith(currentMonthStr)) return false;

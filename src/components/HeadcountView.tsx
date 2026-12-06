@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Users, UserPlus, Check, Calendar, IndianRupee } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { localDate } from '../lib/dailySheet';
 
 export function HeadcountView() {
   const {
@@ -12,7 +13,7 @@ export function HeadcountView() {
     hasStockEditAccess,
   } = useApp();
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = localDate();
   const [date, setDate] = useState<string>(todayStr);
 
   const summary = dailySummaries[date] || {

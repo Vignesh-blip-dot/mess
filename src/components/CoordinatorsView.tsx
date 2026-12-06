@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Calendar, Trash2, Shield, ArrowRight, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { localDate } from '../lib/dailySheet';
 
 export function CoordinatorsView() {
   const {
@@ -13,7 +14,7 @@ export function CoordinatorsView() {
     navigateTo,
   } = useApp();
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDate();
 
   // Duty assignment form state
   const [assignUser, setAssignUser] = useState('');
