@@ -311,8 +311,7 @@ try {
   await page.getByRole('heading', { name: 'Purchase Register', exact: true, level: 2 }).waitFor();
   assert.equal(await page.locator('.sheet-table').count(), 0);
   await page.getByRole('button', { name: 'Grouped by Purchase Log', exact: true }).waitFor();
-  await page.getByText('Provisional Purchase Register', {exact:true}).waitFor();
-  await page.getByText('Perishable Purchase Register', {exact:true}).waitFor();
+  assert(!/perishable|provisions|all 7 perishables|dry provisions/i.test(await page.locator('main').innerText()));
   await page.locator('#nav-btn-report').click();
   await page.getByRole('heading', { name: 'Monthly Report', exact: true, level: 2 }).waitFor();
   await page.getByLabel('Quantity sheet', { exact: true }).selectOption('closing');

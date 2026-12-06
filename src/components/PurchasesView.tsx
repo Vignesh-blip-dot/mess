@@ -12,11 +12,11 @@ import {
   Clock,
   Store,
   User,
-  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { StockTransaction } from '../types';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
+import { isTrackedSheetIngredient } from '../lib/dailySheet';
 
 interface PurchaseBatchGroup {
   batchKey: string;
@@ -38,45 +38,34 @@ export function PurchasesView() {
     hasStockEditAccess,
   } = useApp();
 
-  // Primary Register Mode: 'provisions' or 'perishable'
-  const [registerMode, setRegisterMode] = useState<'provisions' | 'perishable'>('provisions');
-
-  // All purchase transactions, sorted by purchase date (newest first)
+  // All grocery purchase transactions, sorted by purchase date (newest first)
   const purchaseTxns = useMemo(() => {
     return transactions
-      .filter((t) => t.txn_type === 'purchase')
+      .filter((t) => {
+        if (t.txn_type !== 'purchase') return false;
+        const ing = ingredients.find((i) => i.ingredient_id === t.ingredient_id);
+        const cat = ing?.category || t.ingredients?.category || 'provisions';
+        if (cat !== 'perishable') return true;
+        const ref = ing || (t.ingredients ? { name: t.ingredients.name, name_telugu: t.ingredients.name_telugu } : null);
+        return ref ? isTrackedSheetIngredient(ref) : false;
+      })
       .sort((a, b) => {
         const dateA = a.usage_date || a.created_at;
         const dateB = b.usage_date || b.created_at;
         return dateB.localeCompare(dateA);
       });
-  }, [transactions]);
+  }, [transactions, ingredients]);
 
-  // Total counts for provisions vs perishables
-  const { provisionsTotalCount, perishablesTotalCount } = useMemo(() => {
-    let prov = 0;
-    let perish = 0;
-    purchaseTxns.forEach((t) => {
-      const ing = ingredients.find((i) => i.ingredient_id === t.ingredient_id);
-      const cat = ing?.category || t.ingredients?.category || 'provisions';
-      if (cat === 'perishable') perish++;
-      else prov++;
-    });
-    return { provisionsTotalCount: prov, perishablesTotalCount: perish };
-  }, [purchaseTxns, ingredients]);
-
-  // Extract unique vendors for the active register mode
+  // Extract unique vendors
   const allVendors = useMemo(() => {
     const set = new Set<string>();
     purchaseTxns.forEach((t) => {
-      const ing = ingredients.find((i) => i.ingredient_id === t.ingredient_id);
-      const cat = ing?.category || t.ingredients?.category || 'provisions';
-      if (cat === registerMode && t.vendor && t.vendor.trim()) {
+      if (t.vendor && t.vendor.trim()) {
         set.add(t.vendor.trim());
       }
     });
     return Array.from(set).sort();
-  }, [purchaseTxns, ingredients, registerMode]);
+  }, [purchaseTxns]);
 
   // Date filter state
   const now = new Date();
@@ -85,7 +74,6 @@ export function PurchasesView() {
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedVendor, setSelectedVendor] = useState<string>('all');
-  const [selectedPerishableItem, setSelectedPerishableItem] = useState<string>('all');
   const [sortOrder, setSortOrder] = useState<'date_desc' | 'date_asc' | 'cost_desc' | 'cost_asc'>('date_desc');
 
   // View mode & expandable batch state
@@ -115,19 +103,6 @@ export function PurchasesView() {
   const filteredTxns = useMemo(() => {
     return purchaseTxns.filter((t) => {
       const ing = ingredients.find((i) => i.ingredient_id === t.ingredient_id);
-      const cat = ing?.category || t.ingredients?.category || 'provisions';
-
-      // 1. Primary Register Mode Filter
-      if (cat !== registerMode) {
-        return false;
-      }
-
-      // 2. Specific Perishable Item Filter
-      if (registerMode === 'perishable' && selectedPerishableItem !== 'all') {
-        if (t.ingredient_id !== selectedPerishableItem) {
-          return false;
-        }
-      }
 
       // 3. Date filtering
       const txnDate = t.usage_date || t.created_at.split('T')[0];
@@ -172,8 +147,6 @@ export function PurchasesView() {
     });
   }, [
     purchaseTxns,
-    registerMode,
-    selectedPerishableItem,
     dateFilterMode,
     currentMonthStr,
     now,
@@ -238,24 +211,6 @@ export function PurchasesView() {
   const totalQuantity = useMemo(() => {
     return filteredTxns.reduce((sum, t) => sum + (t.quantity || 0), 0);
   }, [filteredTxns]);
-
-  // Perishable spend breakdown by item
-  const topPerishableItem = useMemo(() => {
-    if (registerMode !== 'perishable') return null;
-    const spendMap: Record<string, { name: string; amount: number }> = {};
-    filteredTxns.forEach((t) => {
-      const ing = ingredients.find((i) => i.ingredient_id === t.ingredient_id);
-      const name = ing?.name || t.ingredients?.name || 'Item';
-      if (!spendMap[name]) spendMap[name] = { name, amount: 0 };
-      spendMap[name].amount += t.total_cost || 0;
-    });
-    const sorted = Object.values(spendMap).sort((a, b) => b.amount - a.amount);
-    return sorted.length > 0 ? sorted[0] : null;
-  }, [filteredTxns, registerMode, ingredients]);
-
-  const perishableIngredientsList = useMemo(() => {
-    return ingredients.filter((i) => i.category === 'perishable');
-  }, [ingredients]);
 
   const formatCurrency = (n: number) => {
     return `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -343,54 +298,12 @@ export function PurchasesView() {
         </div>
       </div>
 
-      {/* Primary Register Mode Switcher Tabs */}
-      <div className="flex border-b border-[#e5e0d5] gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setRegisterMode('provisions');
-            setSelectedPerishableItem('all');
-          }}
-          className={`pb-3 px-4 font-semibold text-sm flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
-            registerMode === 'provisions'
-              ? 'border-[#193d2c] text-[#193d2c]'
-              : 'border-transparent text-[#59635e] hover:text-[#131715]'
-          }`}
-        >
-          <Package size={16} />
-          <span>Provisional Purchase Register</span>
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#f4f7f5] text-[#59635e] font-mono-fig font-bold">
-            {provisionsTotalCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setRegisterMode('perishable');
-          }}
-          className={`pb-3 px-4 font-semibold text-sm flex items-center gap-2 border-b-2 transition-all cursor-pointer ${
-            registerMode === 'perishable'
-              ? 'border-[#193d2c] text-[#193d2c]'
-              : 'border-transparent text-[#59635e] hover:text-[#131715]'
-          }`}
-        >
-          <Receipt size={16} />
-          <span>Perishable Purchase Register</span>
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#e6f0ea] text-[#193d2c] font-mono-fig font-bold">
-            {perishablesTotalCount}
-          </span>
-        </button>
-      </div>
-
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Total Spend */}
         <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-[#59635e] font-medium">
-              {registerMode === 'provisions' ? 'Total Provisions Spend' : 'Total Perishable Spend'}
-            </span>
+            <span className="text-xs text-[#59635e] font-medium">Total Purchase Spend</span>
             <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
               <Receipt size={13} />
             </div>
@@ -403,58 +316,37 @@ export function PurchasesView() {
           </span>
         </div>
 
-        {/* Purchase Sessions / Entries */}
+        {/* Purchase Sessions */}
         <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-[#59635e] font-medium">
-              {registerMode === 'provisions' ? 'Purchase Sessions' : 'Perishable Log Entries'}
-            </span>
+            <span className="text-xs text-[#59635e] font-medium">Purchase Sessions</span>
             <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
               <Package size={13} />
             </div>
           </div>
           <div className="font-mono-fig text-2xl font-bold text-[#131715]">
-            {registerMode === 'provisions' ? groupedBatches.length : filteredTxns.length}
+            {groupedBatches.length}
           </div>
           <span className="text-[11px] text-[#59635e] mt-1 block">
-            {registerMode === 'provisions'
-              ? `${filteredTxns.length} total provision line items`
-              : `${groupedBatches.length} delivery sessions logged`}
+            {filteredTxns.length} total ingredient line items
           </span>
         </div>
 
-        {/* Volume Received (Provisions) OR Top Perishable Spend (Perishables) */}
-        {registerMode === 'provisions' ? (
-          <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-[#59635e] font-medium">Stock Volume Received</span>
-              <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
-                <Layers size={13} />
-              </div>
+        {/* Stock Volume Received */}
+        <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs text-[#59635e] font-medium">Stock Volume Received</span>
+            <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
+              <Layers size={13} />
             </div>
-            <div className="font-mono-fig text-2xl font-bold text-[#131715]">
-              {totalQuantity.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
-            </div>
-            <span className="text-[11px] text-[#59635e] mt-1 block">
-              Measured stock units (kg, ltr, pcs)
-            </span>
           </div>
-        ) : (
-          <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-[#59635e] font-medium">Top Perishable Spend</span>
-              <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
-                <Sparkles size={13} />
-              </div>
-            </div>
-            <div className="font-serif text-lg font-bold text-[#131715] truncate">
-              {topPerishableItem ? topPerishableItem.name : '—'}
-            </div>
-            <span className="text-[11px] font-mono-fig text-[#193d2c] font-semibold mt-1 block">
-              {topPerishableItem ? formatCurrency(topPerishableItem.amount) : 'No data in range'}
-            </span>
+          <div className="font-mono-fig text-2xl font-bold text-[#131715]">
+            {totalQuantity.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
           </div>
-        )}
+          <span className="text-[11px] text-[#59635e] mt-1 block">
+            Measured stock units (kg, ltr, pcs)
+          </span>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}
@@ -522,53 +414,25 @@ export function PurchasesView() {
           </div>
         </div>
 
-        {/* Search, Item/Vendor & Sort Options */}
+        {/* Search, Vendor & Sort Options */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           {/* Search bar */}
-          <div className="md:col-span-5 relative">
+          <div className="md:col-span-6 relative">
             <Search
               size={15}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8b948f] pointer-events-none"
             />
             <input
               type="text"
-              placeholder={
-                registerMode === 'provisions'
-                  ? 'Search by provision, Telugu name, or vendor...'
-                  : 'Search by perishable item, vendor, or logger...'
-              }
+              placeholder="Search by ingredient, Telugu name, vendor, or logger..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-3 py-1.5 text-xs bg-white border border-[#e5e0d5] rounded-sm text-[#131715] placeholder-[#8b948f] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
             />
           </div>
 
-          {/* If Perishable mode: Specific Perishable Item Filter */}
-          {registerMode === 'perishable' ? (
-            <div className="md:col-span-3">
-              <select
-                value={selectedPerishableItem}
-                onChange={(e) => setSelectedPerishableItem(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
-              >
-                <option value="all">All 7 Perishables</option>
-                {perishableIngredientsList.map((item) => (
-                  <option key={item.ingredient_id} value={item.ingredient_id}>
-                    {item.name} {item.name_telugu ? `(${item.name_telugu})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <div className="md:col-span-3">
-              <div className="px-2.5 py-1.5 text-xs bg-[#fbfaf7] border border-[#e5e0d5] rounded-sm text-[#59635e] font-medium">
-                Dry Provisions Only
-              </div>
-            </div>
-          )}
-
           {/* Vendor Filter */}
-          <div className="md:col-span-2">
+          <div className="md:col-span-3">
             <select
               value={selectedVendor}
               onChange={(e) => setSelectedVendor(e.target.value)}
@@ -584,7 +448,7 @@ export function PurchasesView() {
           </div>
 
           {/* Sort Order */}
-          <div className="md:col-span-2">
+          <div className="md:col-span-3">
             <select
               value={sortOrder}
               onChange={(e) => setSortOrder(e.target.value as any)}
@@ -656,14 +520,13 @@ export function PurchasesView() {
           <div className="text-center py-14 space-y-3">
             <Receipt size={32} className="mx-auto text-[#8b948f] opacity-40" />
             <p className="text-sm font-serif text-[#59635e]">
-              No {registerMode} purchases found matching the selected filters.
+              No purchases found matching the selected filters.
             </p>
-            {(searchTerm || selectedVendor !== 'all' || selectedPerishableItem !== 'all' || dateFilterMode !== 'all') && (
+            {(searchTerm || selectedVendor !== 'all' || dateFilterMode !== 'all') && (
               <button
                 onClick={() => {
                   setSearchTerm('');
                   setSelectedVendor('all');
-                  setSelectedPerishableItem('all');
                   setDateFilterMode('all');
                 }}
                 className="text-xs text-[#193d2c] font-semibold hover:underline cursor-pointer"
@@ -766,15 +629,9 @@ export function PurchasesView() {
                             <thead>
                               <tr className="bg-[#f7f9f7] border-b border-[#e5e0d5] text-[11px] font-bold uppercase tracking-wider text-[#59635e]">
                                 <th className="py-2 px-3">#</th>
-                                <th className="py-2 px-3">
-                                  {registerMode === 'provisions' ? 'Ingredient' : 'Perishable Item'}
-                                </th>
-                                {registerMode === 'provisions' && (
-                                  <>
-                                    <th className="py-2 px-3 text-right">Quantity</th>
-                                    <th className="py-2 px-3 text-right">Rate / Unit</th>
-                                  </>
-                                )}
+                                <th className="py-2 px-3">Ingredient</th>
+                                <th className="py-2 px-3 text-right">Quantity</th>
+                                <th className="py-2 px-3 text-right">Rate / Unit</th>
                                 <th className="py-2 px-3 text-right">Amount (₹)</th>
                               </tr>
                             </thead>
@@ -800,47 +657,43 @@ export function PurchasesView() {
                                         nameTelugu={ingTelugu}
                                       />
                                     </td>
-                                    {registerMode === 'provisions' && (
-                                      <>
-                                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                          {t.quantity > 0 ? (
-                                            <div>
-                                              <span className="font-semibold text-[#193d2c]">
-                                                +{t.quantity}{' '}
-                                                <span className="text-[11px] text-[#59635e] font-sans font-normal">
-                                                  {unit}
-                                                </span>
-                                              </span>
-                                              {t.entered_quantity && t.entered_unit && (
-                                                <span className="block text-[11px] text-[#59635e] font-sans font-normal">
-                                                  ({t.entered_quantity} {t.entered_unit})
-                                                </span>
-                                              )}
-                                            </div>
-                                          ) : (
-                                            <span className="text-xs text-[#8b948f] font-sans italic">
-                                              —
+                                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                      {t.quantity > 0 ? (
+                                        <div>
+                                          <span className="font-semibold text-[#193d2c]">
+                                            +{t.quantity}{' '}
+                                            <span className="text-[11px] text-[#59635e] font-sans font-normal">
+                                              {unit}
+                                            </span>
+                                          </span>
+                                          {t.entered_quantity && t.entered_unit && (
+                                            <span className="block text-[11px] text-[#59635e] font-sans font-normal">
+                                              ({t.entered_quantity} {t.entered_unit})
                                             </span>
                                           )}
-                                        </td>
-                                        <td className="py-2.5 px-3 text-right whitespace-nowrap text-[#59635e] text-xs">
-                                          {t.entered_quantity && t.entered_unit && t.entered_quantity > 0 ? (
-                                            <div>
-                                              <span className="font-medium text-[#131715]">
-                                                ₹{((t.total_cost || 0) / t.entered_quantity).toFixed(2)}/{t.entered_unit}
-                                              </span>
-                                              <span className="block text-[10px] text-[#8b948f]">
-                                                (₹{unitRate !== null ? unitRate.toFixed(2) : '—'}/{unit})
-                                              </span>
-                                            </div>
-                                          ) : unitRate !== null ? (
-                                            `₹${unitRate.toFixed(2)}/${unit}`
-                                          ) : (
-                                            '—'
-                                          )}
-                                        </td>
-                                      </>
-                                    )}
+                                        </div>
+                                      ) : (
+                                        <span className="text-xs text-[#8b948f] font-sans italic">
+                                          —
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-[#59635e] text-xs">
+                                      {t.entered_quantity && t.entered_unit && t.entered_quantity > 0 ? (
+                                        <div>
+                                          <span className="font-medium text-[#131715]">
+                                            ₹{((t.total_cost || 0) / t.entered_quantity).toFixed(2)}/{t.entered_unit}
+                                          </span>
+                                          <span className="block text-[10px] text-[#8b948f]">
+                                            (₹{unitRate !== null ? unitRate.toFixed(2) : '—'}/{unit})
+                                          </span>
+                                        </div>
+                                      ) : unitRate !== null ? (
+                                        `₹${unitRate.toFixed(2)}/${unit}`
+                                      ) : (
+                                        '—'
+                                      )}
+                                    </td>
                                     <td className="py-2.5 px-3 text-right whitespace-nowrap font-bold text-[#131715]">
                                       {formatCurrency(t.total_cost || 0)}
                                     </td>
@@ -860,14 +713,12 @@ export function PurchasesView() {
             {/* Footer Summary for Grouped View */}
             <div className="pt-4 border-t-2 border-[#131715] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs font-semibold bg-[#fbfaf7] p-3 rounded-sm">
               <span className="text-[#59635e] uppercase tracking-wider">
-                Total for {registerMode === 'provisions' ? 'Provisions' : 'Perishables'} ({groupedBatches.length} purchase logs &middot; {filteredTxns.length} line items)
+                Total ({groupedBatches.length} purchase logs &middot; {filteredTxns.length} line items)
               </span>
               <div className="flex items-center gap-4">
-                {registerMode === 'provisions' && (
-                  <span className="font-mono-fig text-sm text-[#193d2c]">
-                    Total Volume: +{totalQuantity.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
-                  </span>
-                )}
+                <span className="font-mono-fig text-sm text-[#193d2c]">
+                  Total Volume: +{totalQuantity.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
+                </span>
                 <span className="font-mono-fig text-base text-[#193d2c] font-bold">
                   Total Spend: {formatCurrency(totalSpend)}
                 </span>
@@ -881,19 +732,11 @@ export function PurchasesView() {
               <thead>
                 <tr className="border-b-2 border-[#131715] text-[11px] font-bold uppercase tracking-wider text-[#59635e]">
                   <th className="py-2.5 px-3">Date</th>
-                  <th className="py-2.5 px-3">
-                    {registerMode === 'provisions' ? 'Ingredient' : 'Perishable Item'}
-                  </th>
+                  <th className="py-2.5 px-3">Ingredient</th>
                   <th className="py-2.5 px-3">Vendor</th>
-                  {registerMode === 'provisions' && (
-                    <>
-                      <th className="py-2.5 px-3 text-right">Quantity</th>
-                      <th className="py-2.5 px-3 text-right">Rate / Unit</th>
-                    </>
-                  )}
-                  <th className="py-2.5 px-3 text-right">
-                    {registerMode === 'provisions' ? 'Total Bill (₹)' : 'Total Price (₹)'}
-                  </th>
+                  <th className="py-2.5 px-3 text-right">Quantity</th>
+                  <th className="py-2.5 px-3 text-right">Rate / Unit</th>
+                  <th className="py-2.5 px-3 text-right">Total Bill (₹)</th>
                   <th className="py-2.5 px-3">Received By</th>
                 </tr>
               </thead>
@@ -947,48 +790,44 @@ export function PurchasesView() {
                         )}
                       </td>
 
-                      {/* Provisions: Quantity and Rate */}
-                      {registerMode === 'provisions' && (
-                        <>
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                            {t.quantity > 0 ? (
-                              <div>
-                                <span className="font-semibold text-[#193d2c]">
-                                  +{t.quantity}{' '}
-                                  <span className="text-[11px] text-[#59635e] font-sans font-normal">
-                                    {unit}
-                                  </span>
-                                </span>
-                                {t.entered_quantity && t.entered_unit && (
-                                  <span className="block text-[11px] text-[#59635e] font-sans font-normal">
-                                    ({t.entered_quantity} {t.entered_unit})
-                                  </span>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-xs text-[#8b948f] font-sans italic">
-                                —
+                      {/* Quantity and Rate */}
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        {t.quantity > 0 ? (
+                          <div>
+                            <span className="font-semibold text-[#193d2c]">
+                              +{t.quantity}{' '}
+                              <span className="text-[11px] text-[#59635e] font-sans font-normal">
+                                {unit}
+                              </span>
+                            </span>
+                            {t.entered_quantity && t.entered_unit && (
+                              <span className="block text-[11px] text-[#59635e] font-sans font-normal">
+                                ({t.entered_quantity} {t.entered_unit})
                               </span>
                             )}
-                          </td>
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap text-[#59635e] text-xs">
-                            {t.entered_quantity && t.entered_unit && t.entered_quantity > 0 ? (
-                              <div>
-                                <span className="font-medium text-[#131715]">
-                                  ₹{((t.total_cost || 0) / t.entered_quantity).toFixed(2)}/{t.entered_unit}
-                                </span>
-                                <span className="block text-[10px] text-[#8b948f]">
-                                  (₹{unitRate !== null ? unitRate.toFixed(2) : '—'}/{unit})
-                                </span>
-                              </div>
-                            ) : unitRate !== null ? (
-                              `₹${unitRate.toFixed(2)}/${unit}`
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                        </>
-                      )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[#8b948f] font-sans italic">
+                            —
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap text-[#59635e] text-xs">
+                        {t.entered_quantity && t.entered_unit && t.entered_quantity > 0 ? (
+                          <div>
+                            <span className="font-medium text-[#131715]">
+                              ₹{((t.total_cost || 0) / t.entered_quantity).toFixed(2)}/{t.entered_unit}
+                            </span>
+                            <span className="block text-[10px] text-[#8b948f]">
+                              (₹{unitRate !== null ? unitRate.toFixed(2) : '—'}/{unit})
+                            </span>
+                          </div>
+                        ) : unitRate !== null ? (
+                          `₹${unitRate.toFixed(2)}/${unit}`
+                        ) : (
+                          '—'
+                        )}
+                      </td>
 
                       {/* Total Cost / Price */}
                       <td className="py-2.5 px-3 text-right whitespace-nowrap font-bold text-[#131715]">
@@ -1007,19 +846,15 @@ export function PurchasesView() {
               <tfoot>
                 <tr className="border-t-2 border-[#131715] font-bold bg-[#fbfaf7] text-[#131715]">
                   <td
-                    colSpan={registerMode === 'provisions' ? 3 : 3}
+                    colSpan={3}
                     className="py-3 px-3 font-sans text-xs uppercase tracking-wider"
                   >
-                    Total for {registerMode === 'provisions' ? 'Provisions' : 'Perishables'} ({filteredTxns.length} entries)
+                    Total ({filteredTxns.length} entries)
                   </td>
-                  {registerMode === 'provisions' && (
-                    <>
-                      <td className="py-3 px-3 text-right font-mono-fig text-sm text-[#193d2c]">
-                        +{totalQuantity.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
-                      </td>
-                      <td className="py-3 px-3"></td>
-                    </>
-                  )}
+                  <td className="py-3 px-3 text-right font-mono-fig text-sm text-[#193d2c]">
+                    +{totalQuantity.toLocaleString('en-IN', { maximumFractionDigits: 1 })}
+                  </td>
+                  <td className="py-3 px-3"></td>
                   <td className="py-3 px-3 text-right font-mono-fig text-base text-[#193d2c]">
                     {formatCurrency(totalSpend)}
                   </td>

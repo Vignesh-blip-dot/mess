@@ -18,7 +18,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { Ingredient } from '../types';
-import { ingredientUnits } from '../lib/dailySheet';
+import { ingredientUnits, toBaseQuantity } from '../lib/dailySheet';
 import {
   scanProvisionalBill,
   scanMultipleProvisionalBillPages,
@@ -363,9 +363,11 @@ export function ScanBillModal({
       next[index] = item;
       return next;
     });
+    setErrorMessage(null);
   };
 
   const handleRemoveItem = (id: string) => {
+    setErrorMessage(null);
     setItems((prev) => prev.filter((it) => it.id !== id));
   };
 
@@ -394,8 +396,19 @@ export function ScanBillModal({
       setErrorMessage('Match every item and correct its quantity and cost, or remove it explicitly.');
       return;
     }
+    const badUnitItem = items.find((it) => {
+      const ing = ingredients.find((p) => p.ingredient_id === it.matched_ingredient_id);
+      return ing && toBaseQuantity(it.quantity, it.unit, ing) == null;
+    });
+    if (badUnitItem) {
+      const ing = ingredients.find((p) => p.ingredient_id === badUnitItem.matched_ingredient_id);
+      setErrorMessage(
+        `Choose a convertible unit for "${badUnitItem.raw_name || ing?.name || 'item'}" (${badUnitItem.unit} -> ${ing?.unit || 'base unit'}).`
+      );
+      return;
+    }
     const validItems = items
-      .filter((it) => it.matched_ingredient_id && it.quantity > 0 && it.total_cost > 0)
+      .filter((it) => it.matched_ingredient_id && it.quantity > 0 && it.total_cost >= 0)
       .map((it) => ({
         ingredientId: it.matched_ingredient_id,
         quantity: String(it.quantity),
@@ -941,11 +954,21 @@ export function ScanBillModal({
                       const availableUnits = selectedIng
                         ? Array.from(new Set([...ingredientUnits(selectedIng), item.unit]))
                         : ['kg', 'litre', 'piece'];
+                      const hasBadUnit = Boolean(
+                        selectedIng &&
+                        Number.isFinite(item.quantity) &&
+                        item.quantity > 0 &&
+                        toBaseQuantity(item.quantity, item.unit, selectedIng) == null
+                      );
 
                       return (
                         <div
                           key={item.id}
-                          className="p-3 bg-white border border-[#e5e0d5] rounded-sm space-y-2 text-xs hover:border-[#193d2c]/40 transition-colors shadow-2xs"
+                          className={`p-3 bg-white border rounded-sm space-y-2 text-xs transition-colors shadow-2xs ${
+                            hasBadUnit
+                              ? 'border-[#942426]/40 bg-[#fff9f9]'
+                              : 'border-[#e5e0d5] hover:border-[#193d2c]/40'
+                          }`}
                         >
                           {/* Row Top: Detected bill line + Page badge + Match status + Remove button */}
                           <div className="flex items-center justify-between text-[11px] text-[#59635e] pb-1.5 border-b border-[#f4f7f5]">
@@ -959,7 +982,11 @@ export function ScanBillModal({
                               )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
-                              {item.is_matched ? (
+                              {hasBadUnit ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-[#942426] bg-[#faeaea] px-1.5 py-0.5 rounded font-mono-fig font-bold">
+                                  <span>Check Unit</span>
+                                </span>
+                              ) : item.is_matched ? (
                                 <span className="inline-flex items-center gap-1 text-[10px] text-[#193d2c] bg-[#e6f0ea] px-1.5 py-0.5 rounded font-mono-fig">
                                   <CheckCircle2 size={10} />
                                   <span>Matched</span>

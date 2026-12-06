@@ -62,7 +62,7 @@ export async function saveStockBatch(
     p_items: [...grouped.values()].sort((a, b) => a.ingredient_id.localeCompare(b.ingredient_id)),
     p_meal_type: batch.mealType || null,
     p_vendor: batch.vendor?.trim() || null,
-    p_remarks: batch.remarks?.trim() || null,
+    p_remarks: batch.remarks?.trim() ? batch.remarks.replace(/\n+$/, '') : null,
   };
   const fingerprint = JSON.stringify(payload);
   const key = `mess_pending_sheet:${identity}:${batch.kind}`;

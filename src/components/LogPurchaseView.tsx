@@ -1,6 +1,6 @@
 import { trackedSheetIngredients } from '../lib/dailySheet';
 import React, { useRef, useState } from 'react';
-import { Camera, Save } from 'lucide-react';
+import { Camera, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
 import { ScanBillModal } from './ScanBillModal';
@@ -22,6 +22,8 @@ export function LogPurchaseView() {
   const [vendor, setVendor] = useState('');
   const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>({});
   const [costs, setCosts] = useState<Record<string, string>>({});
+  const [scannedIds, setScannedIds] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -71,6 +73,7 @@ export function LogPurchaseView() {
       return false;
     setDrafts(result.drafts);
     setCosts(nextCosts);
+    setScannedIds(Object.keys(result.drafts));
     if (data.vendor) setVendor(data.vendor);
     if (data.usageDate) setDate(data.usageDate);
     showToast('Bill quantities filled. Review quantities and costs before saving.');
@@ -99,6 +102,7 @@ export function LogPurchaseView() {
       ) {
         setDrafts({});
         setCosts({});
+        setScannedIds([]);
         setVendor('');
       }
     } finally {
@@ -139,6 +143,15 @@ export function LogPurchaseView() {
               placeholder="Vendor name (optional)"
             />
           </label>
+          <label className="grow">
+            Find ingredient
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="తెలుగు / English"
+            />
+          </label>
           <button
             className="sheet-button primary"
             type="button"
@@ -159,6 +172,8 @@ export function LogPurchaseView() {
           onQuantityChange={(id, value) => setDrafts((prev) => ({ ...prev, [id]: value }))}
           disabled={saving || !hasStockEditAccess}
           errors={errors}
+          highlightedIds={scannedIds}
+          search={search}
         />
         {items.length > 0 && (
           <section className="rounded border border-[#e5e0d5] bg-white p-4 space-y-3">
@@ -197,15 +212,32 @@ export function LogPurchaseView() {
             <strong>{items.length} ingredients received</strong>
             <span>Total bill {formatMoney(total)}</span>
           </div>
-          <button
-            className="sheet-button primary"
-            disabled={
-              saving || !hasStockEditAccess || !items.length || !!Object.keys(errors).length
-            }
-          >
-            <Save size={16} />
-            {saving ? 'Saving…' : 'Save Purchase'}
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="sheet-button"
+              disabled={saving}
+              onClick={() => {
+                if (window.confirm('Clear the quantities and costs in this unsaved sheet?')) {
+                  setDrafts({});
+                  setCosts({});
+                  setScannedIds([]);
+                }
+              }}
+            >
+              <RotateCcw size={15} />
+              Clear
+            </button>
+            <button
+              className="sheet-button primary"
+              disabled={
+                saving || !hasStockEditAccess || !items.length || !!Object.keys(errors).length
+              }
+            >
+              <Save size={16} />
+              {saving ? 'Saving…' : 'Save Purchase'}
+            </button>
+          </div>
         </div>
       </form>
       <ScanBillModal

@@ -266,11 +266,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Helper for resilient audit log inserts
   const safeInsertAuditLog = async (payload: any) => {
     const client = getSupabase();
+    const safePayload = {
+      ...payload,
+      user_id: isValidUuid(payload?.user_id) ? payload.user_id : null,
+    };
     try {
-      const { error } = await client.from('audit_logs').insert(payload);
+      const { error } = await client.from('audit_logs').insert(safePayload);
       if (error) {
         // Fallback to older 'audit_log' table which doesn't have the user_name column
-        const fallbackPayload = { ...payload };
+        const fallbackPayload = { ...safePayload };
         delete fallbackPayload.user_name;
         await client.from('audit_log').insert(fallbackPayload);
       }
@@ -1276,49 +1280,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast('Ingredient not found', true);
       return false;
     }
+    if (!profile || (!hasStockEditAccess && !hasFullEditAccess)) {
+      showToast('Your account has view-only access.', true);
+      return false;
+    }
 
     const changeVal = Math.round(Math.abs(quantityChange) * ing.current_price * 100) / 100;
     const newStock = Math.max(0, Math.round((ing.current_stock + quantityChange) * 1000) / 1000);
-
-    const newTxn: StockTransaction = {
-      id: `txn-${Date.now()}`,
-      ingredient_id: ingredientId,
-      txn_type: 'adjustment',
-      quantity: quantityChange,
-      total_cost: changeVal,
-      usage_date: usageDate,
-      meal_type: null,
-      vendor: null,
-      reason,
-      created_at: new Date().toISOString(),
-      created_by: profile?.id || 'usr-anon',
-      created_by_name: profile?.name || 'Staff',
-      ingredients: {
-        name: ing.name,
-        name_telugu: ing.name_telugu,
-        category: ing.category,
-        unit: ing.unit,
-      },
-    };
-
-    setIngredients((prev) =>
-      prev.map((item) =>
-        item.ingredient_id === ingredientId ? { ...item, current_stock: newStock } : item
-      )
-    );
-    setTransactions((prev) => [newTxn, ...prev]);
-
-    const audit: AuditLogEntry = {
-      id: `aud-${Date.now()}`,
-      created_at: new Date().toISOString(),
-      user_id: profile?.id || 'usr-anon',
-      user_name: profile?.name || 'Staff',
-      action: 'STOCK_ADJUSTMENT',
-      entity_name: 'stock_transactions',
-      highlight_reason: 'adjustment',
-      reason: `${reason} (${quantityChange > 0 ? '+' : ''}${quantityChange} ${ing.unit} ${ing.name})`,
-    };
-    setAuditLogs((prev) => [audit, ...prev]);
 
     try {
       const client = getSupabase();
@@ -1333,7 +1301,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (isValidUuid(profile?.id)) {
         txnPayload.created_by = profile.id;
       }
-      const { error: txnErr } = await client.from('stock_transactions').insert(txnPayload); if (txnErr) throw txnErr;
+      const { data: insertedTxn, error: txnErr } = await client
+        .from('stock_transactions')
+        .insert(txnPayload)
+        .select('id')
+        .single();
+      if (txnErr || !insertedTxn) throw txnErr || new Error('Stock adjustment was not saved.');
 
       try {
         await client
@@ -1341,6 +1314,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .update({ current_stock: newStock })
           .eq('id', ingredientId);
       } catch {}
+
+      const newTxn: StockTransaction = {
+        id: String(insertedTxn.id || `txn-${Date.now()}`),
+        ingredient_id: ingredientId,
+        txn_type: 'adjustment',
+        quantity: quantityChange,
+        total_cost: changeVal,
+        usage_date: usageDate,
+        meal_type: null,
+        vendor: null,
+        reason,
+        created_at: new Date().toISOString(),
+        created_by: profile?.id || 'usr-anon',
+        created_by_name: profile?.name || 'Staff',
+        ingredients: {
+          name: ing.name,
+          name_telugu: ing.name_telugu,
+          category: ing.category,
+          unit: ing.unit,
+        },
+      };
+
+      setIngredients((prev) =>
+        prev.map((item) =>
+          item.ingredient_id === ingredientId ? { ...item, current_stock: newStock } : item
+        )
+      );
+      setTransactions((prev) => [newTxn, ...prev]);
+
+      const audit: AuditLogEntry = {
+        id: `aud-${Date.now()}`,
+        created_at: new Date().toISOString(),
+        user_id: profile?.id || 'usr-anon',
+        user_name: profile?.name || 'Staff',
+        action: 'STOCK_ADJUSTMENT',
+        entity_name: 'stock_transactions',
+        highlight_reason: 'adjustment',
+        reason: `${reason} (${quantityChange > 0 ? '+' : ''}${quantityChange} ${ing.unit} ${ing.name})`,
+      };
+      setAuditLogs((prev) => [audit, ...prev]);
 
       await safeInsertAuditLog({
         user_id: isValidUuid(profile?.id) ? profile.id : null,
@@ -1350,8 +1363,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         highlight_reason: 'adjustment',
         reason: `${reason} (${quantityChange > 0 ? '+' : ''}${quantityChange} ${ing.unit} ${ing.name})`,
       });
-    } catch (dbErr) {
-      console.warn('Adjustment DB write error:', dbErr);
+    } catch (dbErr: any) {
+      showToast(`Could not adjust stock: ${dbErr?.message || 'Database error'}`, true);
+      return false;
     }
 
     showToast(`Stock adjusted: ${ing.name} is now ${newStock} ${ing.unit}`);
@@ -1544,7 +1558,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const { data, error } = await getSupabase().from('ingredients').update({ active:nextActive }).eq('id',ingredientId).select('id').single();
       if (error || !data) throw error || new Error('Ingredient was not updated.');
       setIngredients(prev => prev.map(i => i.ingredient_id === ingredientId ? { ...i, active:nextActive } : i));
-      await safeInsertAuditLog({ user_id:profile?.id, user_name:profile?.name, action:nextActive ? 'REACTIVATE_INGREDIENT' : 'DEACTIVATE_INGREDIENT', entity_name:'ingredients', reason:`Marked ${ing.name} as ${nextActive ? 'active' : 'inactive'}` });
+      await safeInsertAuditLog({ user_id: isValidUuid(profile?.id) ? profile?.id : null, user_name:profile?.name, action:nextActive ? 'REACTIVATE_INGREDIENT' : 'DEACTIVATE_INGREDIENT', entity_name:'ingredients', reason:`Marked ${ing.name} as ${nextActive ? 'active' : 'inactive'}` });
       showToast(nextActive ? `${ing.name} reactivated.` : `${ing.name} marked inactive.`);
       return true;
     } catch (error: any) { showToast(`Could not update ingredient: ${error.message}`,true); return false; }

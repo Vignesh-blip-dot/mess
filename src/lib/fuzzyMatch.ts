@@ -22,16 +22,16 @@ export function calculateSimilarity(str1: string, str2: string): number {
 }
 
 /**
- * Matches an extracted raw name against registered provisions using bilingual (English / Telugu) fuzzy matching.
+ * Matches an extracted raw name against registered grocery ingredients using bilingual (English / Telugu) fuzzy matching.
  */
 export function findBestIngredientMatch(
   rawName: string,
-  provisions: Ingredient[]
+  candidates: Ingredient[]
 ): { ingredient: Ingredient | null; confidence: number } {
   let bestIng: Ingredient | null = null;
   let bestScore = 0;
 
-  for (const ing of provisions) {
+  for (const ing of candidates) {
     let score = calculateSimilarity(rawName, ing.name);
     if (ing.name_telugu) {
       const teScore = calculateSimilarity(rawName, ing.name_telugu);

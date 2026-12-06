@@ -6,6 +6,9 @@ import {
   aggregateDailyUsage,
   formatMoney,
   localDate,
+  mergeDailyRemarks,
+  monthlySheetQuantities,
+  trackedSheetIngredients,
   withHistoricalIngredients,
 } from '../lib/dailySheet';
 
@@ -17,7 +20,7 @@ export function DailyUsageView() {
   const entries = transactions.filter(
     (t) => t.txn_type === 'usage' && t.usage_date === date && (!meal || t.meal_type === meal),
   );
-  const remarks = [...new Set(entries.map((t) => t.reason?.trim()).filter(Boolean))].join('\n');
+  const remarks = mergeDailyRemarks(entries);
   const allIngredients = withHistoricalIngredients(ingredients, entries);
   return (
     <div className="space-y-5">

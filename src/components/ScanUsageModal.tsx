@@ -333,9 +333,11 @@ export function ScanUsageModal({
       next[index] = item;
       return next;
     });
+    setErrorMessage(null);
   };
 
   const handleRemoveItem = (id: string) => {
+    setErrorMessage(null);
     setItems((prev) => prev.filter((it) => it.id !== id));
   };
 
@@ -360,6 +362,17 @@ export function ScanUsageModal({
   const handleApplyToForm = () => {
     if (items.some(it => !it.matched_ingredient_id || !Number.isFinite(it.quantity) || it.quantity <= 0 || it.confidence < 0.8)) {
       setErrorMessage('Match every item, check uncertain readings and enter its quantity, or remove it before filling the sheet.');
+      return;
+    }
+    const badUnitItem = items.find((it) => {
+      const ing = ingredients.find((p) => p.ingredient_id === it.matched_ingredient_id);
+      return ing && toBaseQuantity(it.quantity, it.unit, ing) == null;
+    });
+    if (badUnitItem) {
+      const ing = ingredients.find((p) => p.ingredient_id === badUnitItem.matched_ingredient_id);
+      setErrorMessage(
+        `Choose a convertible unit for "${badUnitItem.raw_name || ing?.name || 'item'}" (${badUnitItem.unit} -> ${ing?.unit || 'base unit'}).`
+      );
       return;
     }
     const validItems = items
@@ -905,13 +918,14 @@ export function ScanUsageModal({
                       const conv = selectedIng?.conversions?.find((c) => c.unit_name === item.unit);
                       const mult = conv ? conv.multiplier : 1;
                       const calculatedBase = selectedIng ? toBaseQuantity(item.quantity, item.unit, selectedIng) : null;
+                      const hasBadUnit = Boolean(selectedIng && Number.isFinite(item.quantity) && item.quantity > 0 && calculatedBase == null);
                       const isOverStock = selectedIng && calculatedBase != null && calculatedBase > selectedIng.current_stock;
 
                       return (
                         <div
                           key={item.id}
                           className={`p-3 bg-white border rounded-sm space-y-2 text-xs transition-colors shadow-2xs ${
-                            isOverStock
+                            isOverStock || hasBadUnit
                               ? 'border-[#942426]/40 bg-[#fff9f9]'
                               : 'border-[#e5e0d5] hover:border-[#193d2c]/40'
                           }`}
@@ -939,7 +953,11 @@ export function ScanUsageModal({
                               )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
-                              {item.is_matched && item.confidence >= 0.8 && item.quantity > 0 ? (
+                              {hasBadUnit ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-[#942426] bg-[#faeaea] px-1.5 py-0.5 rounded font-mono-fig font-bold">
+                                  <span>Check Unit</span>
+                                </span>
+                              ) : item.is_matched && item.confidence >= 0.8 && item.quantity > 0 ? (
                                 <span className="inline-flex items-center gap-1 text-[10px] text-[#193d2c] bg-[#e6f0ea] px-1.5 py-0.5 rounded font-mono-fig">
                                   <CheckCircle2 size={10} />
                                   <span>Matched</span>

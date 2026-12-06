@@ -23,7 +23,7 @@ export const SHEET_COLUMNS: SheetItem[][] = [
     item('urad-dal', 'మినపప్పు', 'Urad Dal', 'urad', 'black gram', 'మినప పప్పు', 'మినపప్పు'),
     item('wheat-flour', 'గోధుమపిండి', 'Wheat Flour', 'atta', 'chakki fresh atta', 'గోధుమ పిండి'),
     item('idli-rava', 'ఇడ్లీరవ్వ', 'Idli Rava', 'idly rava', 'idli ravva', 'ఇడ్లీ రవ్వ'),
-    item('chana-dal', 'శనగపప్పు', 'Chana Dal', 'bengal gram', 'శనగ పప్పు'),
+    item('chana-dal', 'శనగపప్పు', 'Chana Dal', 'channa dal', 'bengal gram', 'శనగ పప్పు'),
     item('moong-dal', 'పెసరపప్పు', 'Moong Dal', 'green gram', 'పెసర పప్పు'),
     item('soya-chunks', 'మీల్‌మేకర్', 'Soya Chunks', 'meal maker', 'mealmaker', 'మీల్ మేకర్'),
     item('corn-flour', 'కార్న్ ఫ్లోర్', 'Corn Flour', 'cornflour', 'corn starch'),
@@ -37,6 +37,7 @@ export const SHEET_COLUMNS: SheetItem[][] = [
       'నూనె',
       'Cooking Oil',
       'oil',
+      'freedom oil',
       'sunflower oil',
       'refined sunflower oil',
       'సన్ ఫ్లవర్ నూనె',
@@ -56,15 +57,16 @@ export const SHEET_COLUMNS: SheetItem[][] = [
     ),
     item(
       'kashmiri-chilli',
-      'కాశ్మీర్ మిర్చి పౌడర్',
+      'కాశ్మీర్ చిల్లీ పౌడర్',
       'Kashmiri Chilli Powder',
       'kashmiri chilli',
+      'కాశ్మీర్ మిర్చి పౌడర్',
       'కాశ్మీరీ మిర్చి పౌడర్',
     ),
   ],
   [
-    item('garam-masala', 'గరం మసాలా', 'Garam Masala'),
-    item('biryani-masala', 'బిర్యాని మసాలా', 'Biryani Masala', 'biriyani masala'),
+    item('garam-masala', 'గరం మసాలా', 'Garam Masala', 'everest garam masala'),
+    item('biryani-masala', 'బిర్యానీ మసాలా', 'Biryani Masala', 'బిర్యాని మసాలా', 'biriyani masala'),
     item('peanuts', 'వేరుశనగపలుకులు', 'Peanuts', 'groundnuts', 'వేరుశనగ పప్పు', 'వేరుశనగపప్పు'),
     item(
       'roasted-gram',
@@ -75,30 +77,30 @@ export const SHEET_COLUMNS: SheetItem[][] = [
       'పుట్నాల పప్పు',
     ),
     item('chicken-masala', 'చికెన్ మసాలా', 'Chicken Masala'),
-    item('peppercorns', 'మిరియాలు', 'Peppercorns', 'whole black pepper', 'black pepper'),
-    item('cumin-powder', 'జీరా పౌడర్', 'Cumin Powder', 'jeera powder'),
+    item('peppercorns', 'మిరియాలు', 'Peppercorns', 'pepper', 'whole black pepper'),
+    item('cumin-powder', 'జీరా పౌడర్', 'Cumin Powder', 'jeera powder', 'జీలకర్ర పొడి'),
     item('cinnamon', 'దాల్చిన చెక్క', 'Cinnamon', 'dalchini'),
     item('cardamom', 'యాలకులు', 'Cardamom', 'elaichi', 'ఏలకులు'),
     item('cloves', 'లవంగాలు', 'Cloves'),
     item('star-anise', 'అనాసపువ్వు', 'Star Anise', 'అనాస పువ్వు'),
     item('mace', 'జాపత్రి', 'Mace', 'javitri'),
     item('poppy', 'గసగసాలు', 'Poppy Seeds', 'khus khus'),
-    item('bay-leaf', 'బిర్యాని ఆకు', 'Bay Leaf', 'bay leaves', 'biryani leaf'),
-    item('kasuri-methi', 'కసూరి మేథి', 'Kasuri Methi', 'dried fenugreek leaves'),
+    item('bay-leaf', 'బిర్యానీ ఆకు', 'Bay Leaf', 'బిర్యాని ఆకు', 'bay leaves', 'biryani leaf'),
+    item('kasuri-methi', 'కసూరి మేథి', 'Kasuri Methi', 'కస్తూరీ మేతీ', 'dried fenugreek leaves'),
     item('asafoetida', 'ఇంగువ', 'Asafoetida', 'hing'),
     item('baking-soda', 'వంటసోడా', 'Baking Soda', 'cooking soda', 'వంట సోడా'),
     item('rasam-powder', 'రసంపొడి', 'Rasam Powder', 'రసం పొడి'),
     item('white-pepper', 'వైట్ పెప్పర్', 'White Pepper'),
-    item('black-pepper-powder', 'బ్లాక్ పెప్పర్', 'Black Pepper Powder', 'pepper powder'),
-    item('tomato-sauce', 'టమాటా సాస్', 'Tomato Sauce', 'tomato ketchup'),
-    item('capsicum-sauce', 'కాప్సికమ్ సాస్', 'Capsicum Sauce', 'కాప్సికము సాస్'),
+    item('black-pepper-powder', 'బ్లాక్ పెప్పర్', 'Black Pepper Powder', 'black pepper', 'pepper powder', 'నల్ల మిరియాలు'),
+    item('tomato-sauce', 'టమాటా సాస్', 'Tomato Sauce', 'టొమాటో సాస్', 'tomato ketchup'),
+    item('capsicum-sauce', 'కాప్సికమ్ సాస్', 'Capsicum Sauce', 'కాప్సికము సాస్', 'క్యాప్సికం సాస్'),
     item('cashews', 'జీడిపప్పు', 'Cashews', 'cashew nuts'),
   ],
   [
-    item('dry-chillies', 'ఎండుమిర్చి', 'Dried Red Chillies', 'dry chillies', 'ఎండు మిర్చి'),
+    item('dry-chillies', 'ఎండుమిర్చి', 'Dried Red Chillies', 'dry chillies', 'ఎండు మిర్చి', 'ఎండిమిర్చి'),
     item('rice-flour', 'వరిపిండి', 'Rice Flour', 'వరి పిండి', 'బియ్యం పిండి'),
-    item('wheat-rava', 'గోధుమనూక', 'Wheat Rava', 'broken wheat', 'wheat sooji'),
-    item('cashew-pieces', 'జీడినూక', 'Cashew Pieces', 'broken cashews', 'జీడి నూక'),
+    item('wheat-rava', 'గోధుమనూక', 'Wheat Rava', 'wheat ravva', 'wheat ravva ap ravva', 'ap ravva', 'broken wheat', 'wheat sooji'),
+    item('cashew-pieces', 'జీడినూక', 'Cashew Pieces', 'cashew nooka', 'broken cashews', 'జీడి నూక'),
     item('gram-flour', 'శనగపిండి', 'Gram Flour', 'besan', 'శనగ పిండి'),
     item('chickpeas', 'కాబూలీ శనగలు', 'Kabuli Chickpeas', 'kabuli chana', 'chickpeas'),
     item('sugar', 'పంచదార', 'Sugar', 'sugar m grade', 'చక్కెర'),
@@ -110,14 +112,14 @@ export const SHEET_COLUMNS: SheetItem[][] = [
     item('melon-seeds', 'దోసపప్పు', 'Melon Seeds', 'దోస పప్పు', 'magaz'),
     item('sambar-masala', 'సాంబారు మసాలా', 'Sambar Masala', 'sambar powder', 'సాంబార్ పొడి'),
     item('tamarind', 'చింతపండు', 'Tamarind'),
-    item('green-peas', 'గ్రీన్ బఠాణీ', 'Green Peas', 'peas', 'బఠాణీ'),
+    item('green-peas', 'గ్రీన్ బఠాణి', 'Green Peas', 'గ్రీన్ బఠాణీ', 'పచ్చి బఠానీలు', 'peas', 'బఠాణీ'),
     item('jaggery', 'బెల్లం', 'Jaggery'),
     item('fenugreek', 'మెంతులు', 'Fenugreek Seeds', 'methi seeds'),
     item('papad', 'అప్పడాలు', 'Papad', 'papads', 'papadums'),
     item('raisins', 'కిస్మిస్', 'Raisins', 'kishmish'),
     item('vermicelli', 'సేమియాలు', 'Vermicelli', 'semiya', 'సేమియా'),
     item('sago', 'సగ్గుబియ్యం', 'Sago', 'sabudana'),
-    item('multigrain-flour', 'హార్మోని గోధుమపిండి', 'Harmoni Atta', 'harmoni atta', 'multigrain flour', 'multigrain atta'),
+    item('multigrain-flour', 'హార్మోని గోధుమపిండి', 'Harmoni Atta', 'harmoni atta', 'harmoni efresh atta', 'multigrain flour', 'multigrain atta'),
   ],
 ];
 export const SHEET_ITEMS = [...new Map(SHEET_COLUMNS.flat().map((i) => [i.key, i])).values()];
@@ -164,11 +166,38 @@ export function isTrackedSheetIngredient(ingredient: Pick<Ingredient,'name'|'nam
   const item = matchSheetItem(ingredient);
   return !!item && !UNTRACKED_SHEET_KEYS.has(item.key);
 }
+const METRIC_BASE_UNITS = new Set([
+  'kg', 'kgs', 'kilogram', 'kilograms', 'g', 'gm', 'gms', 'gram', 'grams',
+  'l', 'lt', 'ltr', 'litre', 'liter', 'litres', 'liters', 'ml', 'millilitre', 'milliliter',
+]);
+
+function candidateRank(item: SheetItem, ing: Ingredient): number {
+  const en = normalizeIngredientName(ing.name);
+  const te = normalizeIngredientName(ing.name_telugu || '');
+  const activeScore = ing.active === false ? 0 : 100;
+  const nameScore =
+    en === normalizeIngredientName(item.english)
+      ? 20
+      : te === normalizeIngredientName(item.telugu)
+        ? 10
+        : 0;
+  const unitScore = METRIC_BASE_UNITS.has(ing.unit.trim().toLowerCase()) ? 1 : 0;
+  return activeScore + nameScore + unitScore;
+}
+
 export function trackedSheetIngredients(ingredients: Ingredient[]): Ingredient[] {
-  const bindings = new Map<string,Ingredient>();
-  for (const ing of [...ingredients].sort((a,b) => a.ingredient_id.localeCompare(b.ingredient_id))) {
-    const item = matchSheetItem(ing);
-    if(item && !UNTRACKED_SHEET_KEYS.has(item.key) && !bindings.has(item.key)) bindings.set(item.key,ing);
+  const bindings = new Map<string, Ingredient>();
+  const matched = ingredients
+    .map((ing) => ({ ing, item: matchSheetItem(ing) }))
+    .filter((pair): pair is { ing: Ingredient; item: SheetItem } =>
+      !!pair.item && !UNTRACKED_SHEET_KEYS.has(pair.item.key),
+    )
+    .sort((a, b) => {
+      const diff = candidateRank(b.item, b.ing) - candidateRank(a.item, a.ing);
+      return diff !== 0 ? diff : a.ing.ingredient_id.localeCompare(b.ing.ingredient_id);
+    });
+  for (const { ing, item } of matched) {
+    if (!bindings.has(item.key)) bindings.set(item.key, ing);
   }
   return [...bindings.values()];
 }
@@ -291,6 +320,8 @@ export function toBaseQuantity(
     ['l', 'lt', 'ltr', 'litre', 'liter', 'litres', 'liters'],
     ['ml', 'millilitre', 'milliliter'],
     ['pcs', 'piece', 'pieces', 'nos', 'number'],
+    ['bag', 'bags'],
+    ['tin', 'tins'],
   ];
   const a = groups.findIndex((g) => g.includes(from)),
     b = groups.findIndex((g) => g.includes(to));
@@ -321,6 +352,29 @@ export function aggregateDailyUsage(transactions: StockTransaction[], date: stri
     count++;
   }
   return { quantities, cost: Math.round(cost * 100) / 100, count };
+}
+
+export function mergeDailyRemarks(entries: StockTransaction[]): string {
+  const unique = [...new Set(entries.map((t) => t.reason?.replace(/\n+$/, '')).filter((r): r is string => Boolean(r && r.trim())))];
+  const rows: string[] = [];
+  const appendToRow = (index: number, text: string) => {
+    while (rows.length <= index) rows.push('');
+    if (!rows[index]) rows[index] = text;
+    else if (!rows[index].split(' · ').includes(text)) rows[index] = `${rows[index]} · ${text}`;
+  };
+  for (const reason of unique.filter((r) => r.includes('\n'))) {
+    reason.split('\n').forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (trimmed) appendToRow(idx, trimmed);
+    });
+  }
+  for (const reason of unique.filter((r) => !r.includes('\n'))) {
+    const trimmed = reason.trim();
+    const freeIdx = rows.findIndex((r) => !r);
+    appendToRow(freeIdx >= 0 ? freeIdx : rows.length, trimmed);
+  }
+  while (rows.length && !rows[rows.length - 1]) rows.pop();
+  return rows.join('\n');
 }
 
 export function monthlySheetQuantities(

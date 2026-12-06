@@ -127,7 +127,7 @@ Instructions:
    - "rate": The unit price INCLUSIVE of tax from "Rate (Incl. of Tax)" (numeric).
    - "total_cost": Total line cost in Rupees = quantity * rate_incl_of_tax (numeric).
    - "confidence": A score from 0.0 to 1.0 of your certainty.
-5. Include every food ingredient, including milk and vegetables. If non-food or miscellaneous expenses appear (e.g. soap, detergents, cleaning liquids, sponges, phenyle, brooms, or other non-food supplies), exclude them or mark matched_ingredient_id as null.
+5. Only extract grocery ingredients that appear on the daily mess sheet inventory catalog above. Exclude fresh perishables (milk, curd, eggs, paneer, chicken, fresh vegetables/tomatoes) and non-food or miscellaneous expenses (e.g. soap, detergents, cleaning liquids, sponges, phenyle, brooms, or other non-food supplies) — exclude them or mark matched_ingredient_id as null.
 6. Return a STRICT JSON object with no markdown fences, matching:
 {
   "vendor": string | null,

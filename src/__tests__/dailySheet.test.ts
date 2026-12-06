@@ -13,6 +13,7 @@ import {
   localDate,
   isValidDate,
   monthlySheetQuantities,
+  mergeDailyRemarks,
 } from '../lib/dailySheet';
 import type { Ingredient, StockTransaction } from '../types';
 const ingredient = (name: string, id = name): Ingredient => ({
@@ -158,4 +159,34 @@ it('rejects OCR quantities for off-sheet and explicitly untracked items', () => 
     expect(result.errors).toHaveLength(1);
     expect(result.drafts).toEqual({});
   }
+});
+
+it('prefers active primary metric oil over Tin variant and separates Black Pepper from Pepper', () => {
+  const freedomOil: Ingredient = { ...ingredient('Freedom oil', '09a'), name_telugu: 'నూనె', unit: 'Tin' };
+  const cookingOil: Ingredient = { ...ingredient('Cooking Oil', '31c'), name_telugu: 'నూనె', unit: 'litre' };
+  const pepper: Ingredient = { ...ingredient('Pepper', '161'), name_telugu: 'మిరియాలు' };
+  const blackPepper: Ingredient = { ...ingredient('Black Pepper', 'a8e'), name_telugu: 'నల్ల మిరియాలు' };
+  const rows = buildSheetRows([freedomOil, cookingOil, pepper, blackPepper]);
+  expect(rows[15][0].ingredient?.ingredient_id).toBe('31c');
+  expect(rows[5][1].ingredient?.ingredient_id).toBe('161');
+  expect(rows[19][1].ingredient).toBeUndefined();
+  expect(matchSheetItem({ name: 'Black Pepper', name_telugu: 'నల్ల మిరియాలు' })?.key).toBe('black-pepper-powder');
+  expect(matchSheetItem({ name: 'Channa Dal ' })?.key).toBe('chana-dal');
+  expect(matchSheetItem({ name: 'Wheat Ravva (AP Ravva)' })?.key).toBe('wheat-rava');
+  expect(matchSheetItem({ name: 'Cashew Nooka' })?.key).toBe('cashew-pieces');
+  expect(matchSheetItem({ name: 'Harmoni E-fresh Atta' })?.key).toBe('multigrain-flour');
+  expect(matchSheetItem({ name: 'Kashmiri Chilli Powder', name_telugu: 'కాశ్మీర్ చిల్లీ పౌడర్' })?.key).toBe('kashmiri-chilli');
+  expect(toBaseQuantity(3, 'bags', { ...ingredient('Rice', 'r'), unit: 'bag' })).toBe(3);
+  expect(toBaseQuantity(2, 'tins', freedomOil)).toBe(2);
+});
+
+it('preserves row-aligned newlines when merging daily usage remarks', () => {
+  expect(mergeDailyRemarks([{ reason: '\n\n\nSalt - 2' } as StockTransaction])).toBe('\n\n\nSalt - 2');
+  expect(
+    mergeDailyRemarks([
+      { reason: 'Row 1\n\nRow 3' } as StockTransaction,
+      { reason: '\nRow 2' } as StockTransaction,
+      { reason: 'Legacy comment' } as StockTransaction,
+    ]),
+  ).toBe('Row 1\nRow 2\nRow 3\nLegacy comment');
 });

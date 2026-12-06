@@ -1,4 +1,3 @@
-import { trackedSheetIngredients } from '../lib/dailySheet';
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Plus, PackagePlus, ArrowLeft, Scale, Trash2, Sparkles } from 'lucide-react';

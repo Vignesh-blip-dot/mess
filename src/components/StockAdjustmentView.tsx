@@ -274,7 +274,7 @@ export function StockAdjustmentView() {
                     {/* Reason */}
                     <div>
                       <label className="block text-xs font-bold text-[#131715] uppercase tracking-wider mb-2">
-                        Reason / Category
+                        Reason
                       </label>
                       <select
                         value={reason}
