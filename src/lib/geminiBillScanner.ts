@@ -105,7 +105,7 @@ Real examples from this invoice:
 - "AASHIRVAD 10KGS": Quantity = 40 pcs, Rate (Incl. of Tax) = 560.00, pre-tax Rate = 533.33.
   -> You MUST set: rate = 560.00, total_cost = 22400.00 (40 * 560.00)
 - "FREEDOM OIL 15LTS": Quantity = 90 TINS, Rate (Incl. of Tax) = 2545.00, pre-tax Rate = 2423.81.
-  -> You MUST set: quantity = 90, unit = "15 L Tin", rate = 2545.00, total_cost = 229050.00 (90 * 2545.00)
+  -> You MUST set: quantity = 90, unit = "tin", rate = 2545.00, total_cost = 229050.00 (90 * 2545.00)
 - "MEAL MAKER 5": Quantity = 40 kgs, Rate (Incl. of Tax) = 88.00.
   -> You MUST set: rate = 88.00, total_cost = 3520.00 (40 * 88.00)
 
@@ -123,7 +123,7 @@ Instructions:
    - "raw_name": The exact item text written on the bill.
    - "matched_ingredient_id": The ID of the matching item from the inventory catalog above (or null if no match).
    - "quantity": Number of units purchased (numeric e.g., 2, 5, 10, 25.5).
-   - "unit": The packaging unit used (e.g. "25 kg Bag", "50 kg Bag", "15 L Tin", "1 kg Packet", "kg", "litre"). Match the unit name from the catalog if mentioned.
+   - "unit": The unit used (e.g. "kg", "tin", "bag", "bottle", "litre", "25 kg Bag"). Match the exact unit name from the catalog if present.
    - "rate": The unit price INCLUSIVE of tax from "Rate (Incl. of Tax)" (numeric).
    - "total_cost": Total line cost in Rupees = quantity * rate_incl_of_tax (numeric).
    - "confidence": A score from 0.0 to 1.0 of your certainty.

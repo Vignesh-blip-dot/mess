@@ -173,19 +173,18 @@ create policy "Allow inserts on assignments" on public.coordinator_assignments f
 -- 11. INITIAL SEED INGREDIENTS
 insert into public.ingredients (name, name_telugu, category, unit, tracks_usage, active, current_stock, current_price)
 values
-    ('Sona Masoori Rice', 'సోనా మసూరి బియ్యం', 'provisions', 'kg', true, true, 420.50, 54.00),
+    ('Sona Masoori Rice', 'సోనా మసూరి బియ్యం', 'provisions', 'bag', true, true, 16.00, 1350.00),
     ('Toor Dal (Pappu)', 'కందిపప్పు', 'provisions', 'kg', true, true, 85.00, 148.00),
-    ('Refined Sunflower Oil', 'సన్ ఫ్లవర్ నూనె', 'provisions', 'litre', true, true, 64.00, 135.00),
+    ('Cooking Oil', 'నూనె', 'provisions', 'tin', true, true, 12.00, 2545.00),
     ('Chakki Fresh Atta', 'గోధుమ పిండి', 'provisions', 'kg', true, true, 110.00, 42.00),
     ('Moong Dal', 'పెసరపప్పు', 'provisions', 'kg', true, true, 35.00, 125.00),
-    ('Refined Iodised Salt', 'ఉప్పు', 'provisions', 'kg', false, true, 40.00, 22.00),
-    ('Sugar (M-Grade)', 'చక్కెర', 'provisions', 'kg', false, true, 50.00, 44.00),
+    ('Salt', 'సాల్ట్', 'provisions', 'bag', true, true, 8.00, 550.00),
+    ('Crystal Salt', 'గళ్ళ ఉప్పు', 'provisions', 'bag', true, true, 6.00, 420.00),
+    ('Sugar (M-Grade)', 'చక్కెర', 'provisions', 'kg', true, true, 50.00, 44.00),
     ('Tea Powder (Red Label)', 'టీ పొడి', 'provisions', 'kg', true, true, 14.50, 360.00),
-    ('Fresh Toned Milk', 'పాలు', 'perishable', 'litre', true, true, 45.00, 58.00),
-    ('Country Farm Eggs', 'గుడ్లు', 'perishable', 'piece', true, true, 240.00, 6.50),
-    ('Fresh Tomatoes', 'టమాటాలు', 'perishable', 'kg', true, true, 28.00, 32.00),
-    ('Nasik Red Onions', 'ఉల్లిపాయలు', 'perishable', 'kg', true, true, 55.00, 38.00),
-    ('Fresh Potatoes (Aloo)', 'బంగాళాదుంపలు', 'perishable', 'kg', true, true, 40.00, 28.00),
-    ('Malai Paneer Block', 'పన్నీర్', 'perishable', 'kg', true, true, 12.00, 340.00),
+    ('Tamarind', 'చింతపండు', 'provisions', 'bag', true, true, 5.00, 2900.00),
+    ('Dried Red Chillies', 'ఎండుమిర్చి', 'provisions', 'bag', true, true, 4.00, 3800.00),
+    ('Tomato Sauce', 'టమాటా సాస్', 'provisions', 'bottle', true, true, 10.00, 140.00),
+    ('Chilli Sauce', 'చిల్లీ సాస్', 'provisions', 'bottle', true, true, 10.00, 145.00),
     ('Ragi Flour', 'రాగి పిండి', 'provisions', 'kg', true, true, 25.00, 48.00)
 on conflict do nothing;

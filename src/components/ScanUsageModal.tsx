@@ -913,7 +913,7 @@ export function ScanUsageModal({
                       );
                       const availableUnits = selectedIng
                         ? Array.from(new Set([...ingredientUnits(selectedIng), item.unit]))
-                        : ['kg', 'litre', 'piece'];
+                        : ['kg', 'litre', 'piece', 'bag', 'tin', 'bottle'];
 
                       const conv = selectedIng?.conversions?.find((c) => c.unit_name === item.unit);
                       const mult = conv ? conv.multiplier : 1;

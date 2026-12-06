@@ -14,6 +14,7 @@ import {
   isValidDate,
   monthlySheetQuantities,
   mergeDailyRemarks,
+  defaultSheetUnit,
 } from '../lib/dailySheet';
 import type { Ingredient, StockTransaction } from '../types';
 const ingredient = (name: string, id = name): Ingredient => ({
@@ -93,22 +94,22 @@ describe('quantity and date handling', () => {
     expect(quantityToDraft(5, 'piece')).toEqual({ major: '5', minor: '' });
   });
   it('converts explicit units and never assumes a packet multiplier', () => {
-    const rice = INITIAL_INGREDIENTS[0];
-    expect(toBaseQuantity(300, 'g', rice)).toBe(0.3);
-    expect(toBaseQuantity(2, '25 kg Bag', rice)).toBe(50);
-    expect(toBaseQuantity(2, '', rice)).toBe(2);
-    expect(toBaseQuantity(2, 'unknown', rice)).toBeNull();
+    const dal = INITIAL_INGREDIENTS[1];
+    expect(toBaseQuantity(300, 'g', dal)).toBe(0.3);
+    expect(toBaseQuantity(2, '30 kg Bag', dal)).toBe(60);
+    expect(toBaseQuantity(2, '', dal)).toBe(2);
+    expect(toBaseQuantity(2, 'unknown', dal)).toBeNull();
     const result = scannedUsageToDrafts(
       [
-        { ingredientId: rice.ingredient_id, quantity: '2', unit: 'kg' },
-        { ingredientId: rice.ingredient_id, quantity: '300', unit: 'g' },
+        { ingredientId: dal.ingredient_id, quantity: '2', unit: 'kg' },
+        { ingredientId: dal.ingredient_id, quantity: '300', unit: 'g' },
       ],
-      [rice],
+      [dal],
     );
-    expect(result.drafts[rice.ingredient_id]).toEqual({ major: '2', minor: '300' });
+    expect(result.drafts[dal.ingredient_id]).toEqual({ major: '2', minor: '300' });
     expect(result.errors).toEqual([]);
     expect(
-      scannedUsageToDrafts([{ ingredientId: 'unknown', quantity: '1', unit: 'kg' }], [rice]).errors,
+      scannedUsageToDrafts([{ ingredientId: 'unknown', quantity: '1', unit: 'kg' }], [dal]).errors,
     ).toEqual(['unknown']);
   });
   it('aggregates every usage entry once and filters date and meal', () => {
@@ -167,7 +168,7 @@ it('rejects OCR quantities for off-sheet and explicitly untracked items', () => 
 
 it('prefers active primary metric oil over Tin variant and separates Black Pepper from Pepper', () => {
   const freedomOil: Ingredient = { ...ingredient('Freedom oil', '09a'), name_telugu: 'నూనె', unit: 'Tin' };
-  const cookingOil: Ingredient = { ...ingredient('Cooking Oil', '31c'), name_telugu: 'నూనె', unit: 'litre' };
+  const cookingOil: Ingredient = { ...ingredient('Cooking Oil', '31c'), name_telugu: 'నూనె', unit: 'tin' };
   const pepper: Ingredient = { ...ingredient('Pepper', '161'), name_telugu: 'మిరియాలు' };
   const blackPepper: Ingredient = { ...ingredient('Black Pepper', 'a8e'), name_telugu: 'నల్ల మిరియాలు' };
   const rows = buildSheetRows([freedomOil, cookingOil, pepper, blackPepper]);
@@ -182,6 +183,16 @@ it('prefers active primary metric oil over Tin variant and separates Black Peppe
   expect(matchSheetItem({ name: 'Kashmiri Chilli Powder', name_telugu: 'కాశ్మీర్ చిల్లీ పౌడర్' })?.key).toBe('kashmiri-chilli');
   expect(matchSheetItem({ name: 'Ragi Flour', name_telugu: 'రాగి పిండి' })?.key).toBe('ragi-flour');
   expect(matchSheetItem({ name: 'Ragi' })?.key).toBe('ragi-flour');
+  expect(matchSheetItem({ name: 'Chilli Sauce', name_telugu: 'చిల్లీ సాస్' })?.key).toBe('chilli-sauce');
+  expect(matchSheetItem({ name: 'Capsicum Sauce' })).toBeUndefined();
+  expect(defaultSheetUnit('oil')).toBe('tin');
+  expect(defaultSheetUnit('rice')).toBe('bag');
+  expect(defaultSheetUnit('tamarind')).toBe('bag');
+  expect(defaultSheetUnit('salt')).toBe('bag');
+  expect(defaultSheetUnit('rock-salt')).toBe('bag');
+  expect(defaultSheetUnit('dry-chillies')).toBe('bag');
+  expect(defaultSheetUnit('tomato-sauce')).toBe('bottle');
+  expect(defaultSheetUnit('chilli-sauce')).toBe('bottle');
   const ragiResult = scannedUsageToDrafts(
     [{ ingredientId: 'ragi-1', quantity: '3', unit: 'kg' }],
     [{ ...ingredient('Ragi Flour', 'ragi-1'), name_telugu: 'రాగి పిండి' }],
@@ -189,7 +200,9 @@ it('prefers active primary metric oil over Tin variant and separates Black Peppe
   expect(ragiResult.errors).toEqual([]);
   expect(ragiResult.drafts['ragi-1']).toEqual({ major: '3', minor: '000' });
   expect(toBaseQuantity(3, 'bags', { ...ingredient('Rice', 'r'), unit: 'bag' })).toBe(3);
-  expect(toBaseQuantity(2, 'tins', freedomOil)).toBe(2);
+  expect(toBaseQuantity(2, 'tins', cookingOil)).toBe(2);
+  expect(toBaseQuantity(4, 'bottles', { ...ingredient('Chilli Sauce', 'cs'), unit: 'bottle' })).toBe(4);
+  expect(toBaseQuantity(2, 'btl', { ...ingredient('Tomato Sauce', 'ts'), unit: 'bottle' })).toBe(2);
 });
 
 it('preserves row-aligned newlines when merging daily usage remarks', () => {

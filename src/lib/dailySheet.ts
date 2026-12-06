@@ -93,7 +93,7 @@ export const SHEET_COLUMNS: SheetItem[][] = [
     item('white-pepper', 'వైట్ పెప్పర్', 'White Pepper'),
     item('black-pepper-powder', 'బ్లాక్ పెప్పర్', 'Black Pepper Powder', 'black pepper', 'pepper powder', 'నల్ల మిరియాలు'),
     item('tomato-sauce', 'టమాటా సాస్', 'Tomato Sauce', 'టొమాటో సాస్', 'tomato ketchup'),
-    item('capsicum-sauce', 'కాప్సికమ్ సాస్', 'Capsicum Sauce', 'కాప్సికము సాస్', 'క్యాప్సికం సాస్'),
+    item('chilli-sauce', 'చిల్లీ సాస్', 'Chilli Sauce', 'చిల్లి సాస్', 'green chilli sauce', 'red chilli sauce'),
     item('cashews', 'జీడిపప్పు', 'Cashews', 'cashew nuts'),
   ],
   [
@@ -235,6 +235,19 @@ export const isValidDate = (value: string) =>
   Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
+export const DEFAULT_SHEET_UNITS: Record<string, string> = {
+  oil: 'tin',
+  rice: 'bag',
+  tamarind: 'bag',
+  salt: 'bag',
+  'rock-salt': 'bag',
+  'dry-chillies': 'bag',
+  'tomato-sauce': 'bottle',
+  'chilli-sauce': 'bottle',
+};
+export function defaultSheetUnit(key: string): string {
+  return DEFAULT_SHEET_UNITS[key] || 'kg';
+}
 export function ingredientUnits(ingredient: Ingredient): string[] {
   const parts = unitParts(ingredient.unit);
   return [
@@ -329,6 +342,7 @@ export function toBaseQuantity(
     ['pcs', 'piece', 'pieces', 'nos', 'number'],
     ['bag', 'bags'],
     ['tin', 'tins'],
+    ['bottle', 'bottles', 'btl', 'btls'],
   ];
   const a = groups.findIndex((g) => g.includes(from)),
     b = groups.findIndex((g) => g.includes(to));

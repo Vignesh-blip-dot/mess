@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { SHEET_ITEMS, localDate } from '../src/lib/dailySheet';
+import { SHEET_ITEMS, defaultSheetUnit, localDate } from '../src/lib/dailySheet';
 import type { StockTransaction } from '../src/types';
 const origin = process.env.UI_BASE_URL || 'https://sheet.test';
 const output = process.env.UI_OUTPUT_DIR || '/tmp/mess-sheet-browser';
@@ -36,7 +36,7 @@ const ingredients = [
     id: `00000000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`,
     name: i.english,
     name_telugu: i.telugu,
-    unit: i.key === 'oil' ? 'litre' : 'kg',
+    unit: defaultSheetUnit(i.key),
     category: i.key === 'onions' ? 'perishable' : 'provisions',
     tracks_usage: i.key !== 'onions',
     active: true,
@@ -59,6 +59,7 @@ const ingredients = [
 ];
 const gram = ingredients.find((i) => i.name === 'Gram Flour')!;
 const onion = ingredients.find((i) => i.name === 'Tea Powder')!;
+const toorDal = ingredients.find((i) => i.name === 'Toor Dal')!;
 const rice = ingredients.find((i) => i.name === 'Rice')!;
 let txns: any[] = [];
 let failSave = false;
@@ -221,27 +222,37 @@ try {
   assert.equal(await page.locator('.sheet-table tbody tr').count(), 24);
   assert.equal(await page.locator('.sheet-name').filter({hasText:'(Saffron)'}).count(),0);
   assert.equal(await page.locator('.sheet-name').filter({hasText:'(Ragi Flour)'}).count(),1);
+  assert.equal(await page.locator('.sheet-name').filter({hasText:'(Chilli Sauce)'}).count(),1);
+  assert.equal(await page.locator('.sheet-name').filter({hasText:'(Capsicum Sauce)'}).count(),0);
   assert(await page.getByLabel('Ragi Flour kg',{exact:true}).isEnabled());
+  assert(await page.getByLabel('Cooking Oil tin',{exact:true}).isEnabled());
+  assert(await page.getByLabel('Rice bag',{exact:true}).isEnabled());
+  assert(await page.getByLabel('Tamarind bag',{exact:true}).isEnabled());
+  assert(await page.getByLabel('Salt bag',{exact:true}).isEnabled());
+  assert(await page.getByLabel('Rock Salt bag',{exact:true}).isEnabled());
+  assert(await page.getByLabel('Dried Red Chillies bag',{exact:true}).isEnabled());
+  assert(await page.getByLabel('Tomato Sauce bottle',{exact:true}).isEnabled());
+  assert(await page.getByLabel('Chilli Sauce bottle',{exact:true}).isEnabled());
   for(const name of ['Tasting Salt','Onions','Potatoes','Vanaspati','Black Pepper Powder','Harmoni Atta','Sago']) assert(await page.getByLabel(`${name} kg`,{exact:true}).isDisabled());
   assert.equal(await page.locator('.sheet-table tbody .sheet-remarks').count(),24);
   assert.equal(await page.locator('.sheet-name small').first().textContent(), '(Turmeric)');
   assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
-  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('2');
-  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="minor"]`).fill('300');
+  await page.locator(`[data-ingredient-id="${toorDal.id}"][data-part="major"]`).fill('2');
+  await page.locator(`[data-ingredient-id="${toorDal.id}"][data-part="minor"]`).fill('300');
   failSave = true;
   await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
   await page.getByText('Test save failure: insufficient stock', { exact: true }).waitFor();
   assert.equal(
-    await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).inputValue(),
+    await page.locator(`[data-ingredient-id="${toorDal.id}"][data-part="major"]`).inputValue(),
     '2',
   );
-  assert.equal(rice.current_stock, 100);
+  assert.equal(toorDal.current_stock, 100);
   failSave = false;
   await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
   await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
   assert.equal(rpcCalls[0].p_batch_id, rpcCalls[1].p_batch_id);
   assert.equal(rpcCalls[1].p_items[0].quantity, 2.3);
-  assert.equal(rice.current_stock, 97.7);
+  assert.equal(toorDal.current_stock, 97.7);
   await page.getByRole('button', { name: 'Scan daily sheet', exact: true }).click();
   await page
     .locator('input[type="file"]')
@@ -302,13 +313,17 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('#nav-btn-log-purchase').click();
   await page.getByRole('heading', { name: 'Log Purchase', exact: true, level: 2 }).waitFor();
-  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('1');
-  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="minor"]`).fill('250');
-  await page.getByLabel('Rice total cost', { exact: true }).fill('75');
+  await page.locator(`[data-ingredient-id="${toorDal.id}"][data-part="major"]`).fill('1');
+  await page.locator(`[data-ingredient-id="${toorDal.id}"][data-part="minor"]`).fill('250');
+  await page.getByLabel('Toor Dal total cost', { exact: true }).fill('75');
+  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('2');
+  await page.getByLabel('Rice total cost', { exact: true }).fill('2700');
   await page.getByRole('button', { name: 'Save Purchase', exact: true }).click();
   await page.getByText('Purchase saved. Stock has been updated.', { exact: true }).waitFor();
-  assert.equal(rpcCalls.at(-1).p_items[0].quantity, 1.25);
-  assert.equal(rpcCalls.at(-1).p_items[0].total_cost, 75);
+  const savedPurchase = rpcCalls.at(-1).p_items;
+  assert.equal(savedPurchase.find((x: any) => x.ingredient_id === toorDal.id).quantity, 1.25);
+  assert.equal(savedPurchase.find((x: any) => x.ingredient_id === rice.id).quantity, 2);
+  assert.equal(savedPurchase.find((x: any) => x.ingredient_id === rice.id).total_cost, 2700);
   await page.locator('#nav-btn-purchases').click();
   await page.getByRole('heading', { name: 'Purchase Register', exact: true, level: 2 }).waitFor();
   assert.equal(await page.locator('.sheet-table').count(), 0);

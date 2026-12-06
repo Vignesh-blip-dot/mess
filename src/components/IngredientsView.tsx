@@ -1,10 +1,9 @@
-import { trackedSheetIngredients } from '../lib/dailySheet';
 import React, { useState } from 'react';
 import { Plus, Printer, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
-import { formatMoney, type SheetSlot } from '../lib/dailySheet';
+import { defaultSheetUnit, formatMoney, trackedSheetIngredients, type SheetSlot } from '../lib/dailySheet';
 import type { Ingredient, UnitConversion } from '../types';
 
 export function IngredientsView() {
@@ -107,7 +106,7 @@ export function IngredientsView() {
           canManage
             ? (item) => {
                 setMissing(item);
-                setNewUnit('kg');
+                setNewUnit(defaultSheetUnit(item.key));
               }
             : undefined
         }
@@ -264,8 +263,11 @@ export function IngredientsView() {
                 value={newUnit}
                 onChange={(e) => setNewUnit(e.target.value)}
               >
-                <option value="kg">Kilograms</option>
+                <option value="kg">Kilograms (kg)</option>
                 <option value="litre">Litres</option>
+                <option value="bag">Bags</option>
+                <option value="tin">Tins</option>
+                <option value="bottle">Bottles</option>
                 <option value="piece">Pieces</option>
               </select>
             </label>

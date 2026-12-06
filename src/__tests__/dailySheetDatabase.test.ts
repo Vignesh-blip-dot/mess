@@ -397,4 +397,31 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
     );
     expect(await liveStock()).toBe(15);
   });
+
+  it('updates ingredient units and replaces Capsicum Sauce with Chilli Sauce idempotently', async () => {
+    await asLiveUser(admin);
+    await liveQuery(
+      `insert into ingredients(name,name_telugu,category,unit,current_price) values
+        ('Cooking Oil','నూనె','provisions','litre',0),
+        ('Tamarind','చింతపండు','provisions','kg',0),
+        ('Salt','ఉప్పు','provisions','kg',0),
+        ('Crystal Salt','గల్లు ఉప్పు','provisions','kg',0),
+        ('Dried Red Chillies','ఎండిమిర్చి','provisions','kg',0),
+        ('Tomato Sauce','టొమాటో సాస్','provisions','kg',0),
+        ('Capsicum Sauce','క్యాప్సికం సాస్','provisions','kg',0)`,
+    );
+    const sql = readFileSync(new URL('../../scripts/sql/update_sheet_units_and_sauce.sql', import.meta.url), 'utf8');
+    await liveDb.exec(sql);
+    await liveDb.exec(sql);
+    const rows = await liveQuery('select name, name_telugu, unit from ingredients order by name');
+    const byName = new Map(rows.map((r: any) => [r.name, r]));
+    expect(byName.get('Cooking Oil').unit).toBe('tin');
+    expect(byName.get('Tamarind').unit).toBe('bag');
+    expect(byName.get('Salt').unit).toBe('bag');
+    expect(byName.get('Crystal Salt').unit).toBe('bag');
+    expect(byName.get('Dried Red Chillies').unit).toBe('bag');
+    expect(byName.get('Tomato Sauce').unit).toBe('bottle');
+    expect(byName.get('Capsicum Sauce')).toBeUndefined();
+    expect(byName.get('Chilli Sauce')).toEqual({ name: 'Chilli Sauce', name_telugu: 'చిల్లీ సాస్', unit: 'bottle' });
+  });
 });

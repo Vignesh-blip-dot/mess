@@ -953,7 +953,7 @@ export function ScanBillModal({
                       );
                       const availableUnits = selectedIng
                         ? Array.from(new Set([...ingredientUnits(selectedIng), item.unit]))
-                        : ['kg', 'litre', 'piece'];
+                        : ['kg', 'litre', 'piece', 'bag', 'tin', 'bottle'];
                       const hasBadUnit = Boolean(
                         selectedIng &&
                         Number.isFinite(item.quantity) &&
