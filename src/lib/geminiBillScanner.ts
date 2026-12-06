@@ -1,5 +1,6 @@
 import { Ingredient } from '../types';
 import { findBestIngredientMatch } from './fuzzyMatch';
+import { parseQuantity } from './dailySheet';
 import {
   SUSPENDED_KEY_PREFIXES,
   isSuspendedKey,
@@ -67,11 +68,11 @@ export async function scanProvisionalBill(
   onProgress?.(`Optimizing invoice photo for Page ${pageNumber}...`);
   const { base64Data, mimeType } = await optimizeImageForOcr(file);
 
-  const provisions = registeredIngredients.filter(
-    (i) => i.category === 'provisions' && i.active
+  const ingredients = registeredIngredients.filter(
+    (i) => i.active
   );
 
-  const inventoryCatalog = provisions
+  const inventoryCatalog = ingredients
     .map((ing) => {
       const units = [
         ing.unit,
@@ -81,10 +82,10 @@ export async function scanProvisionalBill(
     })
     .join('\n');
 
-  const systemPrompt = `You are a specialized AI invoice parser for Indian student hostel mess bulk provisions.
+  const systemPrompt = `You are a specialized AI invoice parser for Indian student hostel mess bulk ingredients.
 Your task is to accurately extract line items from this wholesale grocery / Kirana store invoice, tax invoice, or mandi receipt.
 
-The user tracks inventory for these registered provisions:
+The user tracks inventory for these registered ingredients:
 ${inventoryCatalog}
 
 CRITICAL MANDATORY RULE — ALWAYS USE "Rate (Incl. of Tax)":
@@ -117,7 +118,7 @@ Instructions:
 1. Identify the Vendor/Store name (e.g., "Viswa Sai Traders", "Sri Venkateswara Rice Mill").
 2. Identify the Invoice Date in YYYY-MM-DD format (convert DD-MMM-YY or DD/MM/YYYY into YYYY-MM-DD).
 3. Identify Invoice/Challan Number if present.
-4. Extract each provisional item purchased:
+4. Extract each ingredient purchased:
    - "raw_name": The exact item text written on the bill.
    - "matched_ingredient_id": The ID of the matching item from the inventory catalog above (or null if no match).
    - "quantity": Number of units purchased (numeric e.g., 2, 5, 10, 25.5).
@@ -125,7 +126,7 @@ Instructions:
    - "rate": The unit price INCLUSIVE of tax from "Rate (Incl. of Tax)" (numeric).
    - "total_cost": Total line cost in Rupees = quantity * rate_incl_of_tax (numeric).
    - "confidence": A score from 0.0 to 1.0 of your certainty.
-5. If non-provision or miscellaneous expenses appear (e.g. soap, detergents, cleaning liquids, sponges, phenyle, brooms, or perishables like milk/vegetables), exclude them or mark matched_ingredient_id as null.
+5. Include every food ingredient, including milk and vegetables. If non-food or miscellaneous expenses appear (e.g. soap, detergents, cleaning liquids, sponges, phenyle, brooms, or other non-food supplies), exclude them or mark matched_ingredient_id as null.
 6. Return a STRICT JSON object with no markdown fences, matching:
 {
   "vendor": string | null,
@@ -174,18 +175,18 @@ Instructions:
 
     if (item.matched_ingredient_id) {
       matchedIng =
-        provisions.find((p) => p.ingredient_id === item.matched_ingredient_id) || null;
+        ingredients.find((p) => p.ingredient_id === item.matched_ingredient_id) || null;
     }
 
     if (!matchedIng) {
-      const fuzzy = findBestIngredientMatch(rawName, provisions);
+      const fuzzy = findBestIngredientMatch(rawName, ingredients);
       matchedIng = fuzzy.ingredient;
       if (fuzzy.confidence > 0) {
         confidence = fuzzy.confidence;
       }
     }
 
-    const qty = Math.max(0.01, parseFloat(item.quantity) || 1);
+    const qty = parseQuantity(item.quantity) ?? 0;
     const rateNum =
       typeof item.rate === 'number' && item.rate > 0
         ? item.rate

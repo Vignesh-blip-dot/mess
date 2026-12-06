@@ -51,6 +51,7 @@ export interface StockTransaction {
   created_at: string;
   created_by: string;
   created_by_name?: string;
+  profiles?: { name: string };
   ingredients?: {
     name: string;
     name_telugu?: string | null;

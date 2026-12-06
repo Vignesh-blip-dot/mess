@@ -53,7 +53,7 @@ export function SignInPage() {
             Hostel Mess Ledger
           </h1>
           <p className="text-xs sm:text-sm text-[#59635e] mt-1.5 max-w-xs mx-auto">
-            Provisions register, daily stock accounting &amp; expenditure tracking
+            Ingredient register, daily stock accounting &amp; expenditure tracking
           </p>
         </div>
 

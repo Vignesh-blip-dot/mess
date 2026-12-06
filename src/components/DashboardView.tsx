@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
+import { IngredientSheet } from './IngredientSheet';
+import { aggregateDailyUsage, localDate, withHistoricalIngredients } from '../lib/dailySheet';
 
 export function DashboardView() {
   const {
@@ -27,19 +29,16 @@ export function DashboardView() {
     profile,
   } = useApp();
 
-  const todayStr = new Date().toISOString().split('T')[0];
-  const yesterdayStr = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+  const todayStr = localDate();
+  const yesterdayStr = localDate(new Date(Date.now() - 86400000));
 
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const dayUsage = aggregateDailyUsage(transactions,selectedDate);
+  const sheetIngredients = withHistoricalIngredients(ingredients,transactions.filter(t => t.txn_type === 'usage' && t.usage_date === selectedDate));
 
   // Stock values
-  const provisionsValue = ingredients
-    .filter((i) => i.category === 'provisions')
-    .reduce((sum, i) => sum + (i.current_stock * i.current_price || 0), 0);
-
-  const perishablesValue = ingredients
-    .filter((i) => i.category === 'perishable')
-    .reduce((sum, i) => sum + (i.current_stock * i.current_price || 0), 0);
+  const stockValue = ingredients.reduce((sum, i) => sum + (i.current_stock * i.current_price || 0), 0);
+  const activeCount = ingredients.filter(i => i.active).length;
 
   const zeroStockCount = ingredients.filter((i) => i.active && i.current_stock <= 0).length;
 
@@ -237,16 +236,16 @@ export function DashboardView() {
           className="bg-white border border-[#e5e0d5] rounded-sm p-4 cursor-pointer hover:border-[#193d2c] transition-all shadow-[0_1px_3px_rgba(19,23,21,0.03)] hover:shadow-[0_2px_6px_rgba(19,23,21,0.06)]"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-[#59635e] font-medium">Provisions Value in Stock</span>
+            <span className="text-xs text-[#59635e] font-medium">Total Stock Value</span>
             <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
               <IndianRupee size={13} />
             </div>
           </div>
           <div className="font-mono-fig text-2xl font-bold text-[#131715]">
-            {formatCurrency(provisionsValue)}
+            {formatCurrency(stockValue)}
           </div>
           <span className="text-[11px] text-[#59635e] mt-1 block">
-            Rice, pulses, oils &amp; spices (weighted average)
+            All ingredients · weighted average price
           </span>
         </div>
 
@@ -255,16 +254,16 @@ export function DashboardView() {
           className="bg-white border border-[#e5e0d5] rounded-sm p-4 cursor-pointer hover:border-[#193d2c] transition-all shadow-[0_1px_3px_rgba(19,23,21,0.03)] hover:shadow-[0_2px_6px_rgba(19,23,21,0.06)]"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-[#59635e] font-medium">Perishables Value in Stock</span>
+            <span className="text-xs text-[#59635e] font-medium">Active Ingredients</span>
             <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
               <ShoppingBag size={13} />
             </div>
           </div>
           <div className="font-mono-fig text-2xl font-bold text-[#131715]">
-            {formatCurrency(perishablesValue)}
+            {activeCount}
           </div>
           <span className="text-[11px] text-[#59635e] mt-1 block">
-            Milk, eggs &amp; dairy items
+            One shared ingredient sheet
           </span>
         </div>
         <div
@@ -289,6 +288,8 @@ export function DashboardView() {
           </span>
         </div>
       </div>
+
+      <IngredientSheet ingredients={sheetIngredients} title="Daily Ingredient Usage" date={selectedDate} quantities={dayUsage.quantities}/>
 
       {/* Recent Entries Ledger Table */}
       <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 sm:p-5 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
@@ -331,7 +332,6 @@ export function DashboardView() {
                   <th className="py-2.5 px-3">Ingredient</th>
                   <th className="py-2.5 px-3">By</th>
                   <th className="py-2.5 px-3">Type</th>
-                  <th className="py-2.5 px-3 text-right">Quantity</th>
                   <th className="py-2.5 px-3 text-right">Total Cost</th>
                   <th className="py-2.5 px-3">Note / Details</th>
                 </tr>
@@ -400,16 +400,6 @@ export function DashboardView() {
                             Purchase
                           </span>
                         )}
-                      </td>
-                      <td
-                        className={`py-2.5 px-3 text-right whitespace-nowrap font-medium ${
-                          t.quantity > 0 ? 'text-[#193d2c]' : 'text-[#942426]'
-                        }`}
-                      >
-                        {t.quantity > 0 ? `+${t.quantity}` : t.quantity}{' '}
-                        <span className="text-[11px] text-[#59635e] font-sans">
-                          {t.ingredients?.unit || ''}
-                        </span>
                       </td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap font-semibold">
                         {formatCurrency(t.total_cost)}

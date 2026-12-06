@@ -264,30 +264,17 @@ export function resolveBestUnit(
   ];
 
   if (!extractedUnit || !extractedUnit.trim()) {
-    return ingredient.conversions?.[0]?.unit_name || ingredient.unit;
+    return ingredient.unit;
   }
 
   const rawU = extractedUnit.toLowerCase().trim();
   const exact = availableUnits.find((u) => u.toLowerCase() === rawU);
   if (exact) return exact;
 
-  if (rawU.includes('bag')) {
-    const bagUnit = availableUnits.find((u) => u.toLowerCase().includes('bag'));
-    if (bagUnit) return bagUnit;
-  }
-  if (rawU.includes('tin')) {
-    const tinUnit = availableUnits.find((u) => u.toLowerCase().includes('tin'));
-    if (tinUnit) return tinUnit;
-  }
-  if (rawU.includes('pack') || rawU.includes('pkt') || rawU.includes('pouch')) {
-    const pktUnit = availableUnits.find(
-      (u) => u.toLowerCase().includes('packet') || u.toLowerCase().includes('pouch')
-    );
-    if (pktUnit) return pktUnit;
-  }
-  if (rawU.includes('quintal') || rawU.includes('qntl')) {
-    const qUnit = availableUnits.find((u) => u.toLowerCase().includes('quintal'));
-    if (qUnit) return qUnit;
+  const family = rawU.includes('bag') ? 'bag' : rawU.includes('tin') ? 'tin' : /pack|pkt|pouch/.test(rawU) ? 'pack' : /quintal|qntl/.test(rawU) ? 'quintal' : '';
+  if (family) {
+    const matches = availableUnits.filter(u => family === 'pack' ? /packet|pouch/.test(u.toLowerCase()) : u.toLowerCase().includes(family));
+    if (matches.length === 1) return matches[0];
   }
 
   if (rawU === 'kg' || rawU === 'kgs' || rawU === 'kilo') {
@@ -297,7 +284,7 @@ export function resolveBestUnit(
     if (ingredient.unit.toLowerCase().includes('l')) return ingredient.unit;
   }
 
-  return ingredient.conversions?.[0]?.unit_name || ingredient.unit;
+  return extractedUnit.trim();
 }
 
 export function scoreGeminiVisionModel(modelName: string): number {

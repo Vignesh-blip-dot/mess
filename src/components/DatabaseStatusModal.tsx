@@ -108,7 +108,7 @@ export function DatabaseStatusModal() {
     try {
       const res = await seedIngredientsToSupabase();
       if (res.success) {
-        addToast('success', `Successfully seeded ${res.count} standard mess provisions to Supabase!`);
+        addToast('success', `Successfully seeded ${res.count} standard mess ingredients to Supabase!`);
         await refreshDataFromSupabase();
         await runCheck();
       } else {

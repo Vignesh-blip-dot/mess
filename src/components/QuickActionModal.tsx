@@ -108,7 +108,7 @@ export function QuickActionModal() {
               </div>
               <div>
                 <div className="text-sm font-bold text-[#131715]">Add New Ingredient</div>
-                <div className="text-xs text-[#59635e]">Add master provisions or perishable item</div>
+                <div className="text-xs text-[#59635e]">Add an ingredient to the shared sheet</div>
               </div>
             </button>
           )}

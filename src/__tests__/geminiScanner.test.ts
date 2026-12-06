@@ -117,9 +117,10 @@ describe('Packaging Unit Resolution & JSON Parsing', () => {
 
   it('resolves exact and partial packaging units accurately', () => {
     expect(resolveBestUnit('25 kg Bag', sampleIngredient)).toBe('25 kg Bag');
-    expect(resolveBestUnit('bags', sampleIngredient)).toBe('25 kg Bag');
+    expect(resolveBestUnit('bags', sampleIngredient)).toBe('bags');
     expect(resolveBestUnit('kgs', sampleIngredient)).toBe('kg');
-    expect(resolveBestUnit(undefined, sampleIngredient)).toBe('25 kg Bag');
+    expect(resolveBestUnit(undefined, sampleIngredient)).toBe('kg');
+    expect(resolveBestUnit('g', sampleIngredient)).toBe('g');
   });
 
   it('parses markdown-fenced or raw JSON responses cleanly', () => {

@@ -257,7 +257,7 @@ export function StockAdjustmentView() {
                       <div className="relative">
                         <input
                           type="number"
-                          step="0.01"
+                          step="0.001"
                           required
                           min={adjMode === 'set' ? "0" : "0.01"}
                           placeholder="0.00"
@@ -348,12 +348,12 @@ export function StockAdjustmentView() {
                       <div>
                         <span className="block text-[10px] uppercase font-sans text-[#59635e] font-bold">Effect</span>
                         <span className={`font-semibold ${changeAmount < 0 ? 'text-[#942426]' : changeAmount > 0 ? 'text-[#193d2c]' : 'text-[#131715]'}`}>
-                          {changeAmount > 0 ? '+' : ''}{changeAmount ? changeAmount.toFixed(2) : '0.00'}
+                          {changeAmount > 0 ? '+' : ''}{changeAmount ? changeAmount.toFixed(3) : '0.00'}
                         </span>
                       </div>
                       <div>
                         <span className="block text-[10px] uppercase font-sans text-[#59635e] font-bold">New Balance</span>
-                        <span className="font-bold text-[#131715]">{newTotalStock ? newTotalStock.toFixed(2) : currentStock.toFixed(2)}</span>
+                        <span className="font-bold text-[#131715]">{newTotalStock ? newTotalStock.toFixed(3) : currentStock.toFixed(3)}</span>
                       </div>
                     </div>
                     

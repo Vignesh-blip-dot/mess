@@ -1,0 +1,399 @@
+import type { Ingredient, StockTransaction } from '../types';
+
+export interface SheetItem {
+  key: string;
+  telugu: string;
+  english: string;
+  aliases: string[];
+}
+const item = (key: string, telugu: string, english: string, ...aliases: string[]): SheetItem => ({
+  key,
+  telugu,
+  english,
+  aliases,
+});
+
+// Column-major order of the hostel's printed daily issue sheet. These are display
+// slots, never database IDs. Repeated printed items refer to the same ingredient.
+export const SHEET_COLUMNS: SheetItem[][] = [
+  [
+    item('turmeric', 'పసుపు', 'Turmeric', 'turmeric powder'),
+    item('rice', 'బియ్యం', 'Rice', 'sona masoori rice', 'సోనా మసూరి బియ్యం'),
+    item('toor-dal', 'కందిపప్పు', 'Toor Dal', 'toor dal pappu', 'red gram', 'కంది పప్పు'),
+    item('urad-dal', 'మినపప్పు', 'Urad Dal', 'urad', 'black gram', 'మినప పప్పు', 'మినపప్పు'),
+    item('wheat-flour', 'గోధుమపిండి', 'Wheat Flour', 'atta', 'chakki fresh atta', 'గోధుమ పిండి'),
+    item('idli-rava', 'ఇడ్లీరవ్వ', 'Idli Rava', 'idly rava', 'idli ravva', 'ఇడ్లీ రవ్వ'),
+    item('chana-dal', 'శనగపప్పు', 'Chana Dal', 'bengal gram', 'శనగ పప్పు'),
+    item('moong-dal', 'పెసరపప్పు', 'Moong Dal', 'green gram', 'పెసర పప్పు'),
+    item('soya-chunks', 'మీల్‌మేకర్', 'Soya Chunks', 'meal maker', 'mealmaker', 'మీల్ మేకర్'),
+    item('corn-flour', 'కార్న్ ఫ్లోర్', 'Corn Flour', 'cornflour', 'corn starch'),
+    item('maida', 'మైదా', 'Maida', 'refined flour'),
+    item('cumin', 'జీలకర్ర', 'Cumin Seeds', 'jeera', 'cumin'),
+    item('salt', 'సాల్ట్', 'Salt', 'ఉప్పు', 'refined iodised salt', 'table salt'),
+    item('rock-salt', 'గళ్ళ ఉప్పు', 'Rock Salt', 'crystal salt', 'గల్లు ఉప్పు', 'గళ్ళఉప్పు'),
+    item('tasting-salt', 'టేస్టింగ్', 'Tasting Salt', 'ajinomoto', 'msg', 'టేస్టింగ్ సాల్ట్'),
+    item(
+      'oil',
+      'నూనె',
+      'Cooking Oil',
+      'oil',
+      'sunflower oil',
+      'refined sunflower oil',
+      'సన్ ఫ్లవర్ నూనె',
+    ),
+    item('ghee', 'నెయ్యి', 'Ghee'),
+    item('vanaspati', 'డాల్డా', 'Vanaspati', 'dalda'),
+    item('mustard', 'ఆవాలు', 'Mustard Seeds', 'mustard'),
+    item('coriander-seeds', 'ధనియాలు', 'Coriander Seeds', 'dhaniya'),
+    item('coriander-powder', 'ధనియాల పౌడర్', 'Coriander Powder', 'dhaniya powder', 'ధనియాలపొడి'),
+    item(
+      'chilli-powder',
+      'మిర్చి పౌడర్',
+      'Chilli Powder',
+      'red chilli powder',
+      'కారం',
+      'మిర్చిపొడి',
+    ),
+    item(
+      'kashmiri-chilli',
+      'కాశ్మీర్ మిర్చి పౌడర్',
+      'Kashmiri Chilli Powder',
+      'kashmiri chilli',
+      'కాశ్మీరీ మిర్చి పౌడర్',
+    ),
+  ],
+  [
+    item('garam-masala', 'గరం మసాలా', 'Garam Masala'),
+    item('biryani-masala', 'బిర్యాని మసాలా', 'Biryani Masala', 'biriyani masala'),
+    item('peanuts', 'వేరుశనగపలుకులు', 'Peanuts', 'groundnuts', 'వేరుశనగ పప్పు', 'వేరుశనగపప్పు'),
+    item(
+      'roasted-gram',
+      'చట్నీ పప్పు',
+      'Roasted Gram',
+      'chutney dal',
+      'fried gram',
+      'పుట్నాల పప్పు',
+    ),
+    item('chicken-masala', 'చికెన్ మసాలా', 'Chicken Masala'),
+    item('peppercorns', 'మిరియాలు', 'Peppercorns', 'whole black pepper', 'black pepper'),
+    item('cumin-powder', 'జీరా పౌడర్', 'Cumin Powder', 'jeera powder'),
+    item('cinnamon', 'దాల్చిన చెక్క', 'Cinnamon', 'dalchini'),
+    item('cardamom', 'యాలకులు', 'Cardamom', 'elaichi', 'ఏలకులు'),
+    item('cloves', 'లవంగాలు', 'Cloves'),
+    item('star-anise', 'అనాసపువ్వు', 'Star Anise', 'అనాస పువ్వు'),
+    item('mace', 'జాపత్రి', 'Mace', 'javitri'),
+    item('poppy', 'గసగసాలు', 'Poppy Seeds', 'khus khus'),
+    item('bay-leaf', 'బిర్యాని ఆకు', 'Bay Leaf', 'bay leaves', 'biryani leaf'),
+    item('kasuri-methi', 'కసూరి మేథి', 'Kasuri Methi', 'dried fenugreek leaves'),
+    item('asafoetida', 'ఇంగువ', 'Asafoetida', 'hing'),
+    item('baking-soda', 'వంటసోడా', 'Baking Soda', 'cooking soda', 'వంట సోడా'),
+    item('rasam-powder', 'రసంపొడి', 'Rasam Powder', 'రసం పొడి'),
+    item('white-pepper', 'వైట్ పెప్పర్', 'White Pepper'),
+    item('black-pepper-powder', 'బ్లాక్ పెప్పర్', 'Black Pepper Powder', 'pepper powder'),
+    item('tomato-sauce', 'టమాటా సాస్', 'Tomato Sauce', 'tomato ketchup'),
+    item('capsicum-sauce', 'కాప్సికమ్ సాస్', 'Capsicum Sauce', 'కాప్సికము సాస్'),
+    item('cashews', 'జీడిపప్పు', 'Cashews', 'cashew nuts'),
+  ],
+  [
+    item('dry-chillies', 'ఎండుమిర్చి', 'Dried Red Chillies', 'dry chillies', 'ఎండు మిర్చి'),
+    item('rice-flour', 'వరిపిండి', 'Rice Flour', 'వరి పిండి', 'బియ్యం పిండి'),
+    item('wheat-rava', 'గోధుమనూక', 'Wheat Rava', 'broken wheat', 'wheat sooji'),
+    item('cashew-pieces', 'జీడినూక', 'Cashew Pieces', 'broken cashews', 'జీడి నూక'),
+    item('gram-flour', 'శనగపిండి', 'Gram Flour', 'besan', 'శనగ పిండి'),
+    item('chickpeas', 'కాబూలీ శనగలు', 'Kabuli Chickpeas', 'kabuli chana', 'chickpeas'),
+    item('sugar', 'పంచదార', 'Sugar', 'sugar m grade', 'చక్కెర'),
+    item('tea', 'టీ పౌడర్', 'Tea Powder', 'tea powder red label', 'టీ పొడి'),
+    item('onions', 'ఉల్లిపాయలు', 'Onions', 'onion', 'nasik red onions'),
+    item('potatoes', 'బంగాళాదుంపలు', 'Potatoes', 'potato', 'fresh potatoes aloo'),
+    item('cumin', 'జీలకర్ర', 'Cumin Seeds', 'jeera', 'cumin'),
+    item('garlic', 'వెల్లుల్లి', 'Garlic'),
+    item('melon-seeds', 'దోసపప్పు', 'Melon Seeds', 'దోస పప్పు', 'magaz'),
+    item('sambar-masala', 'సాంబారు మసాలా', 'Sambar Masala', 'sambar powder', 'సాంబార్ పొడి'),
+    item('tamarind', 'చింతపండు', 'Tamarind'),
+    item('green-peas', 'గ్రీన్ బఠాణీ', 'Green Peas', 'peas', 'బఠాణీ'),
+    item('jaggery', 'బెల్లం', 'Jaggery'),
+    item('fenugreek', 'మెంతులు', 'Fenugreek Seeds', 'methi seeds'),
+    item('papad', 'అప్పడాలు', 'Papad', 'papads', 'papadums'),
+    item('raisins', 'కిస్మిస్', 'Raisins', 'kishmish'),
+    item('vermicelli', 'సేమియాలు', 'Vermicelli', 'semiya', 'సేమియా'),
+    item('sago', 'సగ్గుబియ్యం', 'Sago', 'sabudana'),
+    item('multigrain-flour', 'మల్టీ గోధుమపిండి', 'Multigrain Flour', 'multigrain atta'),
+  ],
+];
+export const SHEET_ITEMS = [...new Map(SHEET_COLUMNS.flat().map((i) => [i.key, i])).values()];
+export const normalizeIngredientName = (value: string) =>
+  value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+
+export function matchSheetItem(
+  ingredient: Pick<Ingredient, 'name' | 'name_telugu'>,
+): SheetItem | undefined {
+  const names = [ingredient.name, ingredient.name_telugu || '']
+    .filter(Boolean)
+    .map(normalizeIngredientName);
+  const exact = SHEET_ITEMS.filter((i) =>
+    [i.english, i.telugu, ...i.aliases].some((a) => names.includes(normalizeIngredientName(a))),
+  );
+  // Ambiguous database names stay visible as additional items; never guess an ID.
+  if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+  const candidates = SHEET_ITEMS.map((i) => ({
+    item: i,
+    score: Math.max(
+      0,
+      ...[i.english, i.telugu, ...i.aliases].map((a) => {
+        const n = normalizeIngredientName(a);
+        return n.length >= 4 && names.some((name) => name.includes(n)) ? n.length : 0;
+      }),
+    ),
+  }))
+    .filter((i) => i.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return candidates[0] && candidates[0].score !== candidates[1]?.score
+    ? candidates[0].item
+    : undefined;
+}
+
+export interface SheetSlot extends SheetItem {
+  slotId: string;
+  ingredient?: Ingredient;
+}
+export function buildSheetRows(ingredients: Ingredient[]): SheetSlot[][] {
+  const bindings = new Map<string, Ingredient>();
+  const extras: Ingredient[] = [];
+  // Stable across fetch order and screen filters. Inactive items keep their slot.
+  for (const ing of [...ingredients].sort((a, b) =>
+    a.ingredient_id.localeCompare(b.ingredient_id),
+  )) {
+    const entry = matchSheetItem(ing);
+    if (entry && !bindings.has(entry.key)) bindings.set(entry.key, ing);
+    else extras.push(ing);
+  }
+  const rows = Array.from({ length: SHEET_COLUMNS[0].length }, (_, row) =>
+    SHEET_COLUMNS.map((column, col) => ({
+      ...column[row],
+      slotId: `sheet-${col}-${row}`,
+      ingredient: bindings.get(column[row].key),
+    })),
+  );
+  extras.sort(
+    (a, b) => a.name.localeCompare(b.name) || a.ingredient_id.localeCompare(b.ingredient_id),
+  );
+  for (let i = 0; i < extras.length; i += 3) {
+    rows.push(
+      extras
+        .slice(i, i + 3)
+        .map((ing) => ({
+          key: ing.ingredient_id,
+          slotId: `extra-${ing.ingredient_id}`,
+          telugu: ing.name_telugu || '',
+          english: ing.name,
+          aliases: [],
+          ingredient: ing,
+        })),
+    );
+  }
+  return rows;
+}
+
+export function localDate(date = new Date()): string {
+  // The mess's calendar is Indian Standard Time, including midnight boundaries.
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  return ['year', 'month', 'day']
+    .map((type) => parts.find((p) => p.type === type)!.value)
+    .join('-');
+}
+export const roundQuantity = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000;
+export const formatMoney = (n: number) =>
+  `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const isValidDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
+  new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+export function ingredientUnits(ingredient: Ingredient): string[] {
+  const parts = unitParts(ingredient.unit);
+  return [
+    ...new Set([
+      ingredient.unit,
+      ...(parts.minor ? [parts.minor] : []),
+      ...(ingredient.conversions?.map((c) => c.unit_name) || []),
+    ]),
+  ];
+}
+
+// Historical records can outlive a master-list entry. Keep them visible in reports.
+export function withHistoricalIngredients(
+  ingredients: Ingredient[],
+  transactions: StockTransaction[],
+): Ingredient[] {
+  const result = new Map(ingredients.map((i) => [i.ingredient_id, i]));
+  for (const t of transactions)
+    if (!result.has(t.ingredient_id))
+      result.set(t.ingredient_id, {
+        ingredient_id: t.ingredient_id,
+        name: t.ingredients?.name || 'Unknown ingredient',
+        name_telugu: t.ingredients?.name_telugu,
+        category: t.ingredients?.category || 'provisions',
+        unit: t.ingredients?.unit || 'kg',
+        active: false,
+        tracks_usage: true,
+        current_stock: 0,
+        current_price: 0,
+      });
+  return [...result.values()];
+}
+
+// Only decimal numbers and addition are accepted; never evaluate OCR as code.
+export function parseQuantity(value: string | number | null | undefined): number | null {
+  if (value == null || String(value).trim() === '') return null;
+  const text = String(value).trim();
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)(?:\s*\+\s*(?:\d+(?:\.\d+)?|\.\d+))*$/.test(text)) return null;
+  const result = text.split('+').reduce((s, p) => s + Number(p.trim()), 0);
+  return Number.isFinite(result) && result >= 0 ? roundQuantity(result) : null;
+}
+export function unitParts(unit: string) {
+  const normalized = unit.trim().toLowerCase();
+  if (['kg', 'kgs', 'kilogram', 'kilograms'].includes(normalized))
+    return { major: 'kg', minor: 'g', factor: 1000 };
+  if (['l', 'lt', 'ltr', 'litre', 'litres', 'liter', 'liters'].includes(normalized))
+    return { major: 'L', minor: 'ml', factor: 1000 };
+  return { major: unit || 'unit', minor: '', factor: 1 };
+}
+export interface QuantityDraft {
+  major: string;
+  minor: string;
+}
+export const EMPTY_QUANTITY: QuantityDraft = { major: '', minor: '' };
+export function quantityToDraft(quantity: number, unit: string): QuantityDraft {
+  const parts = unitParts(unit);
+  if (!parts.minor) return { major: String(roundQuantity(quantity)), minor: '' };
+  const scaled = Math.round(quantity * parts.factor);
+  return {
+    major: String(Math.floor(scaled / parts.factor)),
+    minor: String(scaled % parts.factor).padStart(3, '0'),
+  };
+}
+export function draftToQuantity(draft: QuantityDraft, unit: string): number | null {
+  const parts = unitParts(unit);
+  if (!draft.major.trim() && !draft.minor.trim()) return 0;
+  const major = draft.major.trim() ? parseQuantity(draft.major) : 0;
+  const minor = draft.minor.trim() ? parseQuantity(draft.minor) : 0;
+  if (
+    major == null ||
+    minor == null ||
+    (parts.minor && (!Number.isInteger(minor) || minor >= parts.factor))
+  )
+    return null;
+  return roundQuantity(major + (parts.minor ? minor / parts.factor : 0));
+}
+
+export function toBaseQuantity(
+  quantity: number,
+  fromUnit: string,
+  ingredient: Ingredient,
+): number | null {
+  const from = fromUnit.trim().toLowerCase();
+  const to = ingredient.unit.trim().toLowerCase();
+  if (!Number.isFinite(quantity) || quantity < 0) return null;
+  if (!from || from === to) return roundQuantity(quantity);
+  const groups = [
+    ['kg', 'kgs', 'kilogram', 'kilograms'],
+    ['g', 'gm', 'gms', 'gram', 'grams'],
+    ['l', 'lt', 'ltr', 'litre', 'liter', 'litres', 'liters'],
+    ['ml', 'millilitre', 'milliliter'],
+    ['pcs', 'piece', 'pieces', 'nos', 'number'],
+  ];
+  const a = groups.findIndex((g) => g.includes(from)),
+    b = groups.findIndex((g) => g.includes(to));
+  if (a >= 0 && a === b) return roundQuantity(quantity);
+  if ((a === 1 && b === 0) || (a === 3 && b === 2)) return roundQuantity(quantity / 1000);
+  if ((a === 0 && b === 1) || (a === 2 && b === 3)) return roundQuantity(quantity * 1000);
+  const conversion = ingredient.conversions?.find((c) => c.unit_name.trim().toLowerCase() === from);
+  return conversion && Number.isFinite(conversion.multiplier) && conversion.multiplier > 0
+    ? roundQuantity(quantity * conversion.multiplier)
+    : null;
+}
+
+export function aggregateDailyUsage(transactions: StockTransaction[], date: string, meal = '') {
+  const quantities: Record<string, number> = {};
+  let cost = 0,
+    count = 0;
+  for (const txn of transactions) {
+    if (
+      txn.txn_type !== 'usage' ||
+      (txn.usage_date || txn.created_at?.slice(0, 10)) !== date ||
+      (meal && txn.meal_type !== meal)
+    )
+      continue;
+    quantities[txn.ingredient_id] = roundQuantity(
+      (quantities[txn.ingredient_id] || 0) + Math.abs(txn.quantity),
+    );
+    cost += Number(txn.total_cost) || 0;
+    count++;
+  }
+  return { quantities, cost: Math.round(cost * 100) / 100, count };
+}
+
+export function monthlySheetQuantities(
+  ingredients: Ingredient[],
+  transactions: StockTransaction[],
+  start: string,
+  end: string,
+) {
+  const result: Record<
+    'opening' | 'purchased' | 'used' | 'adjusted' | 'closing',
+    Record<string, number>
+  > = { opening: {}, purchased: {}, used: {}, adjusted: {}, closing: {} };
+  // Current stock includes seeded/opening balances that are absent from the ledger.
+  for (const ing of ingredients) {
+    result.opening[ing.ingredient_id] = ing.current_stock;
+    result.closing[ing.ingredient_id] = ing.current_stock;
+  }
+  for (const txn of transactions) {
+    const id = txn.ingredient_id,
+      date = txn.usage_date || txn.created_at?.slice(0, 10);
+    if (date >= start && id in result.opening)
+      result.opening[id] = roundQuantity(result.opening[id] - txn.quantity);
+    if (date > end && id in result.closing)
+      result.closing[id] = roundQuantity(result.closing[id] - txn.quantity);
+    if (date < start || date > end) continue;
+    const metric =
+      txn.txn_type === 'usage' ? 'used' : txn.txn_type === 'purchase' ? 'purchased' : 'adjusted';
+    result[metric][id] = roundQuantity(
+      (result[metric][id] || 0) + (metric === 'used' ? Math.abs(txn.quantity) : txn.quantity),
+    );
+  }
+  return result;
+}
+
+export function scannedUsageToDrafts(
+  items: { ingredientId: string; quantity: string; unit: string }[],
+  ingredients: Ingredient[],
+) {
+  const totals: Record<string, number> = {};
+  const errors: string[] = [];
+  for (const item of items) {
+    const ing = ingredients.find((i) => i.ingredient_id === item.ingredientId && i.active);
+    const raw = parseQuantity(item.quantity);
+    const quantity = ing && raw != null ? toBaseQuantity(raw, item.unit, ing) : null;
+    if (!ing || quantity == null || quantity <= 0) {
+      errors.push(ing?.name || item.ingredientId);
+      continue;
+    }
+    totals[ing.ingredient_id] = roundQuantity((totals[ing.ingredient_id] || 0) + quantity);
+  }
+  const drafts = Object.fromEntries(
+    Object.entries(totals).map(([id, qty]) => [
+      id,
+      quantityToDraft(qty, ingredients.find((i) => i.ingredient_id === id)!.unit),
+    ]),
+  );
+  return { drafts, errors };
+}

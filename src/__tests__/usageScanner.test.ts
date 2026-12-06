@@ -1,0 +1,77 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { scanMealUsageSheet } from '../lib/geminiUsageScanner';
+import { callGeminiVisionJson } from '../lib/geminiCore';
+import type { Ingredient } from '../types';
+vi.mock('../lib/geminiCore', () => ({
+  getGeminiApiKey: () => 'test',
+  optimizeImageForOcr: vi.fn().mockResolvedValue({ base64Data: 'test', mimeType: 'image/png' }),
+  callGeminiVisionJson: vi.fn(),
+  parseGeminiJsonResponse: JSON.parse,
+}));
+const items: Ingredient[] = [
+  {
+    ingredient_id: 'gram',
+    name: 'Gram Flour',
+    name_telugu: 'శనగపిండి',
+    category: 'provisions',
+    unit: 'kg',
+    active: true,
+    tracks_usage: true,
+    current_stock: 50,
+    current_price: 50,
+  },
+  {
+    ingredient_id: 'onion',
+    name: 'Onions',
+    name_telugu: 'ఉల్లిపాయలు',
+    category: 'perishable',
+    unit: 'kg',
+    active: true,
+    tracks_usage: false,
+    current_stock: 50,
+    current_price: 50,
+  },
+];
+const mockResponse = (value: unknown) =>
+  vi.mocked(callGeminiVisionJson).mockResolvedValue(JSON.stringify(value));
+beforeEach(() => vi.clearAllMocks());
+describe('usage sheet OCR adapter', () => {
+  it('fills sums and formerly excluded ingredients, retaining explicit old dates', async () => {
+    mockResponse({
+      usage_date: '2024-11-23',
+      items: [
+        { raw_name: 'శనగపిండి', quantity: '5+14', unit: 'kg', confidence: 0.9 },
+        {
+          raw_name: 'Onions',
+          matched_ingredient_id: 'onion',
+          quantity: 300,
+          unit: 'g',
+          confidence: 0.9,
+        },
+      ],
+    });
+    const result = await scanMealUsageSheet(new Blob(), items);
+    expect(result.usage_date).toBe('2024-11-23');
+    expect(result.items.map((i) => [i.matched_ingredient_id, i.quantity, i.unit])).toEqual([
+      ['gram', 19, 'kg'],
+      ['onion', 300, 'g'],
+    ]);
+    const prompt = vi.mocked(callGeminiVisionJson).mock.calls[0][0].systemPrompt;
+    expect(prompt).toContain('Only extract rows with a handwritten quantity');
+    expect(prompt).toContain('Onions');
+  });
+  it('keeps unreadable quantities and extra remarks items for correction', async () => {
+    mockResponse({
+      usage_date: '2026-02-30',
+      items: [
+        { raw_name: 'Gram Flour', matched_ingredient_id: 'gram', quantity: null, confidence: 0.2 },
+        { raw_name: 'Ragi', quantity: 3, unit: 'kg', confidence: 0.9 },
+      ],
+    });
+    const result = await scanMealUsageSheet(new Blob(), items);
+    expect(result.usage_date).toBeNull();
+    expect(result.items[0].quantity).toBe(0);
+    expect(result.items[0].confidence).toBe(0);
+    expect(result.items[1].matched_ingredient_id).toBe('');
+  });
+});

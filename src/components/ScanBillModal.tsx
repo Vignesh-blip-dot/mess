@@ -18,6 +18,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { Ingredient } from '../types';
+import { ingredientUnits } from '../lib/dailySheet';
 import {
   scanProvisionalBill,
   scanMultipleProvisionalBillPages,
@@ -40,15 +41,15 @@ interface ScanBillModalProps {
       unit: string;
       totalCost: string;
     }[];
-  }) => void;
-  provisions: Ingredient[];
+  }) => boolean | void;
+  ingredients: Ingredient[];
 }
 
 export function ScanBillModal({
   isOpen,
   onClose,
   onApply,
-  provisions,
+  ingredients,
 }: ScanBillModalProps) {
   const [step, setStep] = useState<'upload' | 'scanning' | 'review'>('upload');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -195,7 +196,7 @@ export function ScanBillModal({
         setScanStatusMessage('Optimizing invoice photo for Page 1...');
         result = await scanProvisionalBill(
           selectedFiles[0],
-          provisions,
+          ingredients,
           activeKey,
           (msg) => setScanStatusMessage(msg),
           1
@@ -205,7 +206,7 @@ export function ScanBillModal({
         setScanStatusMessage(`Starting multi-page scan for ${selectedFiles.length} pages...`);
         result = await scanMultipleProvisionalBillPages(
           selectedFiles,
-          provisions,
+          ingredients,
           activeKey,
           (msg) => setScanStatusMessage(msg)
         );
@@ -262,7 +263,7 @@ export function ScanBillModal({
     try {
       const result: ExtractedBillData = await scanProvisionalBill(
         file,
-        provisions,
+        ingredients,
         activeKey,
         (msg) => setScanStatusMessage(`Page ${targetPageNum}: ${msg}`),
         targetPageNum
@@ -318,14 +319,14 @@ export function ScanBillModal({
 
       // If ingredient changed, adjust unit to match new ingredient's units
       if (field === 'matched_ingredient_id') {
-        const ing = provisions.find((p) => p.ingredient_id === value);
+        const ing = ingredients.find((p) => p.ingredient_id === value);
         if (ing) {
           item.matched_ingredient_name = ing.name;
           item.is_matched = true;
           item.confidence = 1.0;
-          const availableUnits = [ing.unit, ...(ing.conversions?.map((c) => c.unit_name) || [])];
+          const availableUnits = ingredientUnits(ing);
           if (!availableUnits.includes(item.unit)) {
-            item.unit = ing.conversions?.[0]?.unit_name || ing.unit;
+            item.unit = ing.unit;
           }
         }
       }
@@ -369,7 +370,7 @@ export function ScanBillModal({
   };
 
   const handleAddBlankItem = () => {
-    const firstIng = provisions[0];
+    const firstIng = ingredients[0];
     setItems((prev) => [
       ...prev,
       {
@@ -378,7 +379,7 @@ export function ScanBillModal({
         matched_ingredient_id: firstIng ? firstIng.ingredient_id : '',
         matched_ingredient_name: firstIng ? firstIng.name : '',
         quantity: 1,
-        unit: firstIng ? (firstIng.conversions?.[0]?.unit_name || firstIng.unit) : 'kg',
+        unit: firstIng ? (firstIng.unit) : 'kg',
         rate: null,
         total_cost: 0,
         confidence: 1.0,
@@ -389,6 +390,10 @@ export function ScanBillModal({
   };
 
   const handleApplyToForm = () => {
+    if (items.some(it => !it.matched_ingredient_id || !Number.isFinite(it.quantity) || it.quantity <= 0 || !Number.isFinite(it.total_cost) || it.total_cost < 0)) {
+      setErrorMessage('Match every item and correct its quantity and cost, or remove it explicitly.');
+      return;
+    }
     const validItems = items
       .filter((it) => it.matched_ingredient_id && it.quantity > 0 && it.total_cost > 0)
       .map((it) => ({
@@ -403,12 +408,12 @@ export function ScanBillModal({
       return;
     }
 
-    onApply({
+    const applied = onApply({
       vendor: vendor.trim() || undefined,
       usageDate: invoiceDate || undefined,
       items: validItems,
     });
-    onClose();
+    if (applied !== false) onClose();
   };
 
   const calculatedItemsTotal = items.reduce((sum, it) => sum + (Number(it.total_cost) || 0), 0);
@@ -429,7 +434,7 @@ export function ScanBillModal({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <h3 className="font-serif text-base sm:text-xl font-bold text-[#131715] truncate">
-                  Scan Provisional Bill
+                  Scan Purchase Bill
                 </h3>
                 <span className="text-[9px] sm:text-[10px] font-mono-fig px-1.5 py-0.5 rounded bg-[#e6f0ea] text-[#193d2c] font-semibold border border-[#193d2c]/20">
                   Gemini AI OCR
@@ -922,7 +927,7 @@ export function ScanBillModal({
                   <div className="space-y-2.5 max-h-[48vh] sm:max-h-[44vh] overflow-y-auto custom-scrollbar pr-1">
                     {/* Desktop Column Header */}
                     <div className="hidden sm:grid grid-cols-12 gap-2.5 px-3 py-1 text-[10px] font-bold text-[#59635e] uppercase tracking-wider font-mono-fig">
-                      <div className="col-span-4">Matched Provision</div>
+                      <div className="col-span-4">Matched Ingredient</div>
                       <div className="col-span-2 text-right">Quantity</div>
                       <div className="col-span-2">Unit</div>
                       <div className="col-span-2 text-right">Rate (Tax Inc)</div>
@@ -930,11 +935,11 @@ export function ScanBillModal({
                     </div>
 
                     {displayedItems.map((item) => {
-                      const selectedIng = provisions.find(
+                      const selectedIng = ingredients.find(
                         (p) => p.ingredient_id === item.matched_ingredient_id
                       );
                       const availableUnits = selectedIng
-                        ? [selectedIng.unit, ...(selectedIng.conversions?.map((c) => c.unit_name) || [])]
+                        ? Array.from(new Set([...ingredientUnits(selectedIng), item.unit]))
                         : ['kg', 'litre', 'piece'];
 
                       return (
@@ -980,7 +985,7 @@ export function ScanBillModal({
                             {/* Ingredient Dropdown */}
                             <div className="col-span-2 sm:col-span-4">
                               <label className="block sm:hidden text-[10px] font-bold text-[#59635e] uppercase tracking-wider mb-1 font-mono-fig">
-                                Provision
+                                Ingredient
                               </label>
                               <select
                                 value={item.matched_ingredient_id}
@@ -989,8 +994,8 @@ export function ScanBillModal({
                                 }
                                 className="w-full px-2.5 py-2 sm:py-1.5 text-xs bg-white border border-[#e5e0d5] rounded-sm text-[#131715] font-medium focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
                               >
-                                <option value="">-- Select Provision --</option>
-                                {provisions.map((ing) => (
+                                <option value="">-- Select Ingredient --</option>
+                                {ingredients.map((ing) => (
                                   <option key={ing.ingredient_id} value={ing.ingredient_id}>
                                     {ing.name} {ing.name_telugu ? `(${ing.name_telugu})` : ''}
                                   </option>

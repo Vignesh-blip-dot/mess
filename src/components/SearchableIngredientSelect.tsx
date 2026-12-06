@@ -61,8 +61,7 @@ export function SearchableIngredientSelect({
     const q = searchQuery.toLowerCase().trim();
     const nameMatch = item.name.toLowerCase().includes(q);
     const teluguMatch = item.name_telugu ? item.name_telugu.toLowerCase().includes(q) : false;
-    const catMatch = item.category ? item.category.toLowerCase().includes(q) : false;
-    return nameMatch || teluguMatch || catMatch;
+    return nameMatch || teluguMatch;
   });
 
   const handleSelect = (ingId: string) => {
@@ -201,8 +200,6 @@ export function SearchableIngredientSelect({
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[#59635e]">
-                        <span className="capitalize">{item.category}</span>
-                        <span>&middot;</span>
                         <span className="font-mono-fig">
                           Stock: {item.current_stock} {item.unit}
                         </span>

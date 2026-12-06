@@ -1,0 +1,150 @@
+import { describe, it, expect } from 'vitest';
+import { INITIAL_INGREDIENTS } from '../lib/initialData';
+import {
+  SHEET_COLUMNS,
+  buildSheetRows,
+  matchSheetItem,
+  parseQuantity,
+  draftToQuantity,
+  quantityToDraft,
+  scannedUsageToDrafts,
+  aggregateDailyUsage,
+  toBaseQuantity,
+  localDate,
+  isValidDate,
+  monthlySheetQuantities,
+} from '../lib/dailySheet';
+import type { Ingredient, StockTransaction } from '../types';
+const ingredient = (name: string, id = name): Ingredient => ({
+  ingredient_id: id,
+  name,
+  category: 'provisions',
+  unit: 'kg',
+  active: true,
+  tracks_usage: true,
+  current_stock: 100,
+  current_price: 20,
+});
+
+describe('printed daily sheet', () => {
+  it('keeps three 23-row blocks with Telugu and English labels', () => {
+    expect(SHEET_COLUMNS.map((c) => c.length)).toEqual([23, 23, 23]);
+    expect(SHEET_COLUMNS.map((c) => c[0].key)).toEqual([
+      'turmeric',
+      'garam-masala',
+      'dry-chillies',
+    ]);
+    expect(SHEET_COLUMNS.flat().every((i) => i.english && /[\u0C00-\u0C7F]/.test(i.telugu))).toBe(
+      true,
+    );
+  });
+  it('binds database names without creating IDs or filtering former categories', () => {
+    const rice = INITIAL_INGREDIENTS[0];
+    const onion = { ...ingredient('Onions'), category: 'perishable' as const, tracks_usage: false };
+    const extra = ingredient('Ragi');
+    const first = buildSheetRows([rice, onion, extra]);
+    expect(first[1][0].ingredient?.ingredient_id).toBe(rice.ingredient_id);
+    expect(first[8][2].ingredient?.ingredient_id).toBe(onion.ingredient_id);
+    expect(first[23][0].ingredient?.ingredient_id).toBe(extra.ingredient_id);
+    expect(first[0][0].ingredient).toBeUndefined();
+    expect(buildSheetRows([extra, onion, rice])).toEqual(first);
+  });
+  it('mirrors the printed cumin duplicate using one ingredient ID', () => {
+    const cumin = ingredient('Cumin Seeds');
+    const rows = buildSheetRows([cumin]);
+    expect(rows[11][0].ingredient).toBe(cumin);
+    expect(rows[10][2].ingredient).toBe(cumin);
+    const drafts = scannedUsageToDrafts(
+      [{ ingredientId: cumin.ingredient_id, quantity: '0.1', unit: 'kg' }],
+      [cumin],
+    ).drafts;
+    expect(Object.keys(drafts)).toHaveLength(1);
+  });
+  it('keeps duplicate database items visible and chooses the more specific name', () => {
+    const rows = buildSheetRows([ingredient('Cumin Seeds', 'a'), ingredient('Cumin Seeds', 'b')]);
+    expect(rows[23][0].ingredient?.ingredient_id).toBe('b');
+    expect(matchSheetItem({ name: 'Black Pepper Powder' })?.key).toBe('black-pepper-powder');
+    expect(matchSheetItem({ name: 'Coriander Powder' })?.key).toBe('coriander-powder');
+  });
+});
+
+describe('quantity and date handling', () => {
+  it('accepts sums from handwriting without evaluating arbitrary expressions', () => {
+    expect(parseQuantity('5+14')).toBe(19);
+    expect(parseQuantity('1+3')).toBe(4);
+    expect(parseQuantity('.3')).toBe(0.3);
+    for (const text of ['', 'abc', '1kg', '-1', '2*3', 'NaN', 'Infinity', '1;alert(1)'])
+      expect(parseQuantity(text)).toBeNull();
+  });
+  it('keeps individual grams and millilitres through editing', () => {
+    expect(quantityToDraft(0.001, 'kg')).toEqual({ major: '0', minor: '001' });
+    expect(draftToQuantity({ major: '2', minor: '300' }, 'kg')).toBe(2.3);
+    expect(draftToQuantity({ major: '5+14', minor: '' }, 'kg')).toBe(19);
+    expect(draftToQuantity({ major: '', minor: '300' }, 'litre')).toBe(0.3);
+    expect(draftToQuantity({ major: '1', minor: '1000' }, 'kg')).toBeNull();
+    expect(draftToQuantity({ major: '', minor: '' }, 'kg')).toBe(0);
+    expect(quantityToDraft(5, 'piece')).toEqual({ major: '5', minor: '' });
+  });
+  it('converts explicit units and never assumes a packet multiplier', () => {
+    const rice = INITIAL_INGREDIENTS[0];
+    expect(toBaseQuantity(300, 'g', rice)).toBe(0.3);
+    expect(toBaseQuantity(2, '25 kg Bag', rice)).toBe(50);
+    expect(toBaseQuantity(2, '', rice)).toBe(2);
+    expect(toBaseQuantity(2, 'unknown', rice)).toBeNull();
+    const result = scannedUsageToDrafts(
+      [
+        { ingredientId: rice.ingredient_id, quantity: '2', unit: 'kg' },
+        { ingredientId: rice.ingredient_id, quantity: '300', unit: 'g' },
+      ],
+      [rice],
+    );
+    expect(result.drafts[rice.ingredient_id]).toEqual({ major: '2', minor: '300' });
+    expect(result.errors).toEqual([]);
+    expect(
+      scannedUsageToDrafts([{ ingredientId: 'unknown', quantity: '1', unit: 'kg' }], [rice]).errors,
+    ).toEqual(['unknown']);
+  });
+  it('aggregates every usage entry once and filters date and meal', () => {
+    const txn = {
+      ingredient_id: 'rice',
+      txn_type: 'usage',
+      usage_date: '2026-12-05',
+      meal_type: 'lunch',
+      quantity: -0.2,
+      total_cost: 4,
+    } as StockTransaction;
+    const txns = [
+      txn,
+      { ...txn, quantity: -0.3, total_cost: 6 },
+      { ...txn, usage_date: '2026-12-04' },
+      { ...txn, txn_type: 'purchase' as const },
+    ];
+    expect(aggregateDailyUsage(txns, '2026-12-05')).toEqual({
+      quantities: { rice: 0.5 },
+      cost: 10,
+      count: 2,
+    });
+    expect(aggregateDailyUsage(txns, '2026-12-05', 'dinner').count).toBe(0);
+  });
+  it('uses the mess IST calendar and validates real dates', () => {
+    expect(localDate(new Date('2026-12-05T18:45:00Z'))).toBe('2026-12-06');
+    expect(isValidDate('2026-02-30')).toBe(false);
+    expect(isValidDate('2024-02-29')).toBe(true);
+  });
+});
+
+it('reconstructs monthly balances including opening stock absent from transactions', () => {
+  const rice = { ...ingredient('Rice', 'rice'), current_stock: 85 };
+  const transactions = [
+    { ingredient_id: 'rice', txn_type: 'purchase', quantity: 20, usage_date: '2026-11-15' },
+    { ingredient_id: 'rice', txn_type: 'usage', quantity: -5, usage_date: '2026-11-15' },
+    { ingredient_id: 'rice', txn_type: 'usage', quantity: -30, usage_date: '2026-12-01' },
+  ] as StockTransaction[];
+  expect(monthlySheetQuantities([rice], transactions, '2026-11-01', '2026-11-30')).toEqual({
+    opening: { rice: 100 },
+    purchased: { rice: 20 },
+    used: { rice: 5 },
+    adjusted: {},
+    closing: { rice: 115 },
+  });
+});

@@ -2,7 +2,7 @@ import React from 'react';
 import { Ingredient } from '../types';
 
 /**
- * Returns a formatted text string like "Toor Dal (కందిపప్పు)" or "Toor Dal" if no Telugu name.
+ * Returns a formatted text string like "కందిపప్పు (Toor Dal)" or "Toor Dal" if no Telugu name.
  */
 export function formatIngredientName(name?: string | null, nameTelugu?: string | null): string {
   const safeName = (name || '').trim();
@@ -12,19 +12,19 @@ export function formatIngredientName(name?: string | null, nameTelugu?: string |
   if (!safeName) return safeTelugu;
   // If the name already includes the Telugu name, don't duplicate
   if (safeName.includes(safeTelugu)) return safeName;
-  return `${safeName} (${safeTelugu})`;
+  return `${safeTelugu} (${safeName})`;
 }
 
 /**
- * Resolves an ingredient by ID and returns "English (Telugu)" or just the fallback.
+ * Resolves an ingredient by ID and returns "Telugu (English)" or just the fallback.
  */
 export function getIngredientFullName(
   ingredientId: string,
   ingredientsList: Ingredient[],
-  fallbackName?: string
+  fallbackName?: string,
 ): string {
   const found = ingredientsList.find(
-    (i) => i.ingredient_id === ingredientId || String((i as any).id) === ingredientId
+    (i) => i.ingredient_id === ingredientId || String((i as any).id) === ingredientId,
   );
   if (found) {
     return formatIngredientName(found.name, found.name_telugu);
@@ -37,23 +37,23 @@ export function getIngredientFullName(
  */
 export function getIngredientTeluguName(
   ingredientId: string,
-  ingredientsList: Ingredient[]
+  ingredientsList: Ingredient[],
 ): string | null {
   const found = ingredientsList.find(
-    (i) => i.ingredient_id === ingredientId || String((i as any).id) === ingredientId
+    (i) => i.ingredient_id === ingredientId || String((i as any).id) === ingredientId,
   );
   return found?.name_telugu?.trim() || null;
 }
 
 /**
- * Rich React component to display English name and Telugu name side-by-side
+ * Rich React component to display Telugu name above the English name
  */
 export function IngredientNameDisplay({
   name,
   nameTelugu,
   className = '',
-  englishClassName = 'font-semibold text-[#131715]',
-  teluguClassName = 'text-[#59635e] font-normal text-xs ml-1.5',
+  englishClassName = 'text-xs font-normal text-[#59635e]',
+  teluguClassName = 'font-semibold text-[#193d2c]',
 }: {
   name?: string | null;
   nameTelugu?: string | null;
@@ -67,11 +67,11 @@ export function IngredientNameDisplay({
   if (!safeName && !safeTelugu) return null;
 
   return (
-    <span className={`inline-flex items-baseline flex-wrap gap-x-1 ${className}`}>
-      <span className={englishClassName}>{safeName || safeTelugu}</span>
-      {safeTelugu && safeName !== safeTelugu && !safeName.includes(safeTelugu) && (
-        <span className={teluguClassName}>({safeTelugu})</span>
-      )}
+    <span className={`inline-flex flex-col items-start ${className}`}>
+      <span lang="te" className={teluguClassName}>
+        {safeTelugu || 'తెలుగు పేరు లేదు'}
+      </span>
+      {safeName && <span className={englishClassName}>({safeName})</span>}
     </span>
   );
 }

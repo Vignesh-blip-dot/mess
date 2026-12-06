@@ -29,6 +29,7 @@ export function ToastNotification() {
             <span className="flex-1 leading-snug">{toast.message}</span>
             <button
               onClick={hideToast}
+              aria-label="Dismiss notification"
               className="p-1 -mr-1 text-white/70 hover:text-white rounded-sm cursor-pointer transition-colors"
             >
               <X size={14} />

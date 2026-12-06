@@ -19,6 +19,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { Ingredient, MealType } from '../types';
+import { ingredientUnits, toBaseQuantity } from '../lib/dailySheet';
 import {
   getGeminiApiKey,
   setGeminiApiKey,
@@ -42,15 +43,15 @@ interface ScanUsageModalProps {
       quantity: string;
       unit: string;
     }[];
-  }) => void;
-  provisions: Ingredient[];
+  }) => boolean | void;
+  ingredients: Ingredient[];
 }
 
 export function ScanUsageModal({
   isOpen,
   onClose,
   onApply,
-  provisions,
+  ingredients,
 }: ScanUsageModalProps) {
   const [step, setStep] = useState<'upload' | 'scanning' | 'review'>('upload');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -195,7 +196,7 @@ export function ScanUsageModal({
         setScanStatusMessage('Optimizing usage sheet photo for Page 1...');
         result = await scanMealUsageSheet(
           selectedFiles[0],
-          provisions,
+          ingredients,
           activeKey,
           (msg) => setScanStatusMessage(msg),
           1
@@ -205,7 +206,7 @@ export function ScanUsageModal({
         setScanStatusMessage(`Starting multi-page scan for ${selectedFiles.length} pages...`);
         result = await scanMultipleMealUsagePages(
           selectedFiles,
-          provisions,
+          ingredients,
           activeKey,
           (msg) => setScanStatusMessage(msg)
         );
@@ -261,7 +262,7 @@ export function ScanUsageModal({
     try {
       const result: ExtractedUsageData = await scanMealUsageSheet(
         file,
-        provisions,
+        ingredients,
         activeKey,
         (msg) => setScanStatusMessage(`Page ${targetPageNum}: ${msg}`),
         targetPageNum
@@ -312,14 +313,15 @@ export function ScanUsageModal({
       const item = { ...next[index], [field]: value };
 
       if (field === 'matched_ingredient_id') {
-        const ing = provisions.find((p) => p.ingredient_id === value);
+        const ing = ingredients.find((p) => p.ingredient_id === value);
+        if (!ing) { item.is_matched = false; item.confidence = 0; }
         if (ing) {
           item.matched_ingredient_name = ing.name;
           item.is_matched = true;
           item.confidence = 1.0;
-          const availableUnits = [ing.unit, ...(ing.conversions?.map((c) => c.unit_name) || [])];
+          const availableUnits = ingredientUnits(ing);
           if (!availableUnits.includes(item.unit)) {
-            item.unit = ing.conversions?.[0]?.unit_name || ing.unit;
+            item.unit = ing.unit;
           }
         }
       }
@@ -338,7 +340,7 @@ export function ScanUsageModal({
   };
 
   const handleAddBlankItem = () => {
-    const firstIng = provisions[0];
+    const firstIng = ingredients[0];
     setItems((prev) => [
       ...prev,
       {
@@ -346,8 +348,8 @@ export function ScanUsageModal({
         raw_name: 'Manual Item',
         matched_ingredient_id: firstIng ? firstIng.ingredient_id : '',
         matched_ingredient_name: firstIng ? firstIng.name : '',
-        quantity: 1,
-        unit: firstIng ? (firstIng.conversions?.[0]?.unit_name || firstIng.unit) : 'kg',
+        quantity: 0,
+        unit: firstIng ? (firstIng.unit) : 'kg',
         confidence: 1.0,
         is_matched: Boolean(firstIng),
         page: scannedPagesCount,
@@ -356,6 +358,10 @@ export function ScanUsageModal({
   };
 
   const handleApplyToForm = () => {
+    if (items.some(it => !it.matched_ingredient_id || !Number.isFinite(it.quantity) || it.quantity <= 0 || it.confidence < 0.8)) {
+      setErrorMessage('Match every item, check uncertain readings and enter its quantity, or remove it before filling the sheet.');
+      return;
+    }
     const validItems = items
       .filter((it) => it.matched_ingredient_id && it.quantity > 0)
       .map((it) => ({
@@ -369,12 +375,12 @@ export function ScanUsageModal({
       return;
     }
 
-    onApply({
+    const applied = onApply({
       usageDate: usageDate || undefined,
       mealType: mealType || '',
       items: validItems,
     });
-    onClose();
+    if (applied !== false) onClose();
   };
 
   const displayedItems = pageFilter === 'all'
@@ -883,23 +889,23 @@ export function ScanUsageModal({
                   <div className="space-y-2.5 max-h-[48vh] sm:max-h-[44vh] overflow-y-auto custom-scrollbar pr-1">
                     {/* Desktop Column Header */}
                     <div className="hidden sm:grid grid-cols-12 gap-2.5 px-3 py-1 text-[10px] font-bold text-[#59635e] uppercase tracking-wider font-mono-fig">
-                      <div className="col-span-6">Provisional Ingredient</div>
+                      <div className="col-span-6">Ingredient</div>
                       <div className="col-span-3 text-right">Quantity Used</div>
                       <div className="col-span-3">Packaging Unit</div>
                     </div>
 
                     {displayedItems.map((item) => {
-                      const selectedIng = provisions.find(
+                      const selectedIng = ingredients.find(
                         (p) => p.ingredient_id === item.matched_ingredient_id
                       );
                       const availableUnits = selectedIng
-                        ? [selectedIng.unit, ...(selectedIng.conversions?.map((c) => c.unit_name) || [])]
+                        ? Array.from(new Set([...ingredientUnits(selectedIng), item.unit]))
                         : ['kg', 'litre', 'piece'];
 
                       const conv = selectedIng?.conversions?.find((c) => c.unit_name === item.unit);
                       const mult = conv ? conv.multiplier : 1;
-                      const calculatedBase = item.quantity * mult;
-                      const isOverStock = selectedIng && calculatedBase > selectedIng.current_stock;
+                      const calculatedBase = selectedIng ? toBaseQuantity(item.quantity, item.unit, selectedIng) : null;
+                      const isOverStock = selectedIng && calculatedBase != null && calculatedBase > selectedIng.current_stock;
 
                       return (
                         <div
@@ -933,14 +939,14 @@ export function ScanUsageModal({
                               )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
-                              {item.is_matched ? (
+                              {item.is_matched && item.confidence >= 0.8 && item.quantity > 0 ? (
                                 <span className="inline-flex items-center gap-1 text-[10px] text-[#193d2c] bg-[#e6f0ea] px-1.5 py-0.5 rounded font-mono-fig">
                                   <CheckCircle2 size={10} />
                                   <span>Matched</span>
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 text-[10px] text-[#9e743a] bg-[#faf3e8] px-1.5 py-0.5 rounded font-mono-fig">
-                                  <span>Check Item</span>
+                                  <button type="button" onClick={() => handleItemChange(item.id,'confidence',1)} disabled={!item.is_matched || !item.quantity} title="Confirm this ingredient and quantity after checking the photo">Check reading · Confirm</button>
                                 </span>
                               )}
                               <button
@@ -959,7 +965,7 @@ export function ScanUsageModal({
                             {/* Ingredient Dropdown */}
                             <div className="col-span-2 sm:col-span-6">
                               <label className="block sm:hidden text-[10px] font-bold text-[#59635e] uppercase tracking-wider mb-1 font-mono-fig">
-                                Provision
+                                Ingredient
                               </label>
                               <select
                                 value={item.matched_ingredient_id}
@@ -968,10 +974,10 @@ export function ScanUsageModal({
                                 }
                                 className="w-full px-2.5 py-2 sm:py-1.5 text-xs bg-white border border-[#e5e0d5] rounded-sm text-[#131715] font-medium focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
                               >
-                                <option value="">-- Select Provision --</option>
-                                {provisions.map((ing) => (
+                                <option value="">-- Select Ingredient --</option>
+                                {ingredients.map((ing) => (
                                   <option key={ing.ingredient_id} value={ing.ingredient_id}>
-                                    {ing.name} {ing.name_telugu ? `(${ing.name_telugu})` : ''} (Stock: {ing.current_stock} {ing.unit})
+                                    {ing.name_telugu || ing.name} ({ing.name}) (Stock: {ing.current_stock} {ing.unit})
                                   </option>
                                 ))}
                               </select>
@@ -985,7 +991,7 @@ export function ScanUsageModal({
                               <input
                                 type="number"
                                 step="any"
-                                min="0.01"
+                                min="0.001"
                                 placeholder="Qty"
                                 value={item.quantity || ''}
                                 onChange={(e) =>

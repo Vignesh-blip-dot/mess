@@ -1,0 +1,332 @@
+// Runs the production build through a local request handler. No live services are contacted.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { SHEET_ITEMS, localDate } from '../src/lib/dailySheet';
+import type { StockTransaction } from '../src/types';
+const origin = process.env.UI_BASE_URL || 'https://sheet.test';
+const output = process.env.UI_OUTPUT_DIR || '/tmp/mess-sheet-browser';
+await mkdir(output, { recursive: true });
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+  args: process.env.CHROMIUM_PATH
+    ? [
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-gpu',
+        '--single-process',
+        '--no-zygote',
+      ]
+    : undefined,
+});
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 1000 },
+  timezoneId: 'Asia/Kolkata',
+});
+const profile = {
+  id: '00000000-0000-4000-8000-000000009999',
+  name: 'Test Coordinator',
+  role: 'admin',
+  active: true,
+};
+const ingredients = [
+  ...SHEET_ITEMS.map((i, n) => ({
+    id: `00000000-0000-4000-8000-${String(n + 1).padStart(12, '0')}`,
+    name: i.english,
+    name_telugu: i.telugu,
+    unit: i.key === 'oil' ? 'litre' : 'kg',
+    category: i.key === 'onions' ? 'perishable' : 'provisions',
+    tracks_usage: i.key !== 'onions',
+    active: true,
+    current_stock: 100,
+    current_price: 50,
+    conversions: [],
+  })),
+  {
+    id: '00000000-0000-4000-8000-000000000100',
+    name: 'Ragi',
+    name_telugu: 'రాగులు',
+    unit: 'kg',
+    category: 'provisions',
+    tracks_usage: true,
+    active: true,
+    current_stock: 100,
+    current_price: 50,
+    conversions: [],
+  },
+];
+const gram = ingredients.find((i) => i.name === 'Gram Flour')!;
+const onion = ingredients.find((i) => i.name === 'Onions')!;
+const rice = ingredients.find((i) => i.name === 'Rice')!;
+let txns: any[] = [];
+let failSave = false;
+let rpcCalls: any[] = [];
+const errors: string[] = [];
+const page = await context.newPage();
+page.on('pageerror', (error) => errors.push(error.message));
+page.on('dialog', (dialog) => dialog.accept());
+await context.addInitScript(
+  ({ profile, ingredients }) => {
+    sessionStorage.setItem('mess_profile', JSON.stringify(profile));
+    sessionStorage.setItem('mess_access_level', 'n/a');
+    localStorage.setItem('mess_custom_supabase_url', 'https://sheet-test.invalid');
+    localStorage.setItem('mess_custom_supabase_key', 'fixture-key');
+    localStorage.setItem('mess_gemini_api_key', 'fixture-ocr-key');
+    localStorage.setItem(
+      'mess_ingredients',
+      JSON.stringify(ingredients.map((i: any) => ({ ...i, ingredient_id: i.id }))),
+    );
+    localStorage.setItem('mess_transactions', '[]');
+    localStorage.setItem('mess_summaries', '{}');
+    localStorage.setItem('mess_audit_logs', '[]');
+    localStorage.setItem('mess_all_profiles', JSON.stringify([profile]));
+    localStorage.setItem('mess_assignments', '[]');
+  },
+  { profile, ingredients },
+);
+await context.routeWebSocket(/.*/, (socket) => socket.close());
+await context.route('**/*', async (route) => {
+  const url = new URL(route.request().url());
+  if (url.origin === origin) {
+    if (process.env.UI_BASE_URL) return route.continue();
+    const file = path.join(
+      process.cwd(),
+      'dist',
+      url.pathname === '/' ? 'index.html' : url.pathname,
+    );
+    const type: Record<string, string> = {
+      '.html': 'text/html',
+      '.js': 'text/javascript',
+      '.css': 'text/css',
+      '.woff2': 'font/woff2',
+      '.woff': 'font/woff',
+      '.svg': 'image/svg+xml',
+      '.png': 'image/png',
+    };
+    try {
+      return route.fulfill({
+        body: await readFile(file),
+        contentType: type[path.extname(file)] || 'application/octet-stream',
+      });
+    } catch {
+      return route.fulfill({ status: 404, body: 'Not found' });
+    }
+  }
+  const json = (body: unknown, status = 200) =>
+    route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  if (url.hostname === 'sheet-test.invalid') {
+    const table = url.pathname.split('/').pop();
+    if (table === 'record_mess_batch') {
+      const payload = route.request().postDataJSON();
+      rpcCalls.push(payload);
+      if (failSave)
+        return json({ message: 'Test save failure: insufficient stock', code: 'P0001' }, 400);
+      const saved = payload.p_items.map((item: any) => {
+        const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
+        ing.current_stock += payload.p_kind === 'usage' ? -item.quantity : item.quantity;
+        return {
+          id: crypto.randomUUID(),
+          ingredient_id: ing.id,
+          txn_type: payload.p_kind,
+          quantity: payload.p_kind === 'usage' ? -item.quantity : item.quantity,
+          total_cost:
+            payload.p_kind === 'usage' ? item.quantity * ing.current_price : item.total_cost,
+          usage_date: payload.p_usage_date,
+          meal_type: payload.p_meal_type,
+          reason: payload.p_remarks,
+          created_at: new Date().toISOString(),
+          created_by: profile.id,
+        };
+      });
+      txns = [...saved, ...txns];
+      return json({
+        ingredients: payload.p_items.map((item: any) =>
+          ingredients.find((i) => i.id === item.ingredient_id),
+        ),
+        transactions: saved,
+      });
+    }
+    if (table === 'ingredients') return json(ingredients);
+    if (table === 'ingredient_current_stock')
+      return json(ingredients.map((i) => ({ ...i, ingredient_id: i.id })));
+    if (table === 'stock_transactions') return json(txns);
+    if (table === 'profiles')
+      return json(
+        route.request().headers().accept?.includes('vnd.pgrst.object') ? profile : [profile],
+      );
+    if (table === 'daily_expenditure_summary' || table === 'daily_summaries')
+      return json([
+        {
+          usage_date: localDate(),
+          total_expenditure: txns.reduce((s, t) => s + t.total_cost, 0),
+          student_count: null,
+          guest_count: 0,
+          total_people: null,
+          cost_per_head: null,
+        },
+      ]);
+    return json([]);
+  }
+  if (url.hostname === 'generativelanguage.googleapis.com') {
+    if (url.pathname.endsWith('/models'))
+      return json({
+        models: [
+          {
+            name: 'models/gemini-flash-lite-latest',
+            supportedGenerationMethods: ['generateContent'],
+          },
+        ],
+      });
+    return json({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  usage_date: localDate(),
+                  items: [
+                    {
+                      raw_name: 'శనగపిండి',
+                      matched_ingredient_id: gram.id,
+                      quantity: '5+14',
+                      unit: 'kg',
+                      confidence: 0.99,
+                    },
+                    {
+                      raw_name: 'Onions',
+                      matched_ingredient_id: onion.id,
+                      quantity: 300,
+                      unit: 'g',
+                      confidence: 0.99,
+                    },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+  }
+  // Do not access any production API while testing. Optional fonts are blocked too.
+  return route.abort();
+});
+try {
+  await page.goto(origin);
+  await page.locator('#nav-btn-log-usage').click();
+  await page.getByRole('heading', { name: 'Log Meal Usage', exact: true }).waitFor();
+  assert.equal(await page.locator('.sheet-table tbody tr').count(), 24);
+  assert.equal(await page.locator('.sheet-name small').first().textContent(), '(Turmeric)');
+  assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
+  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('2');
+  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="minor"]`).fill('300');
+  failSave = true;
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Test save failure: insufficient stock', { exact: true }).waitFor();
+  assert.equal(
+    await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).inputValue(),
+    '2',
+  );
+  assert.equal(rice.current_stock, 100);
+  failSave = false;
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
+  assert.equal(rpcCalls[0].p_batch_id, rpcCalls[1].p_batch_id);
+  assert.equal(rpcCalls[1].p_items[0].quantity, 2.3);
+  assert.equal(rice.current_stock, 97.7);
+  await page.getByRole('button', { name: 'Scan daily sheet', exact: true }).click();
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: 'sheet.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6l8AAAAASUVORK5CYII=',
+        'base64',
+      ),
+    });
+  await page.getByRole('button', { name: 'Extract Usages', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Apply to Usage Form (2)', exact: true }).click();
+  assert.equal(
+    await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).inputValue(),
+    '19',
+  );
+  assert.equal(
+    await page.locator(`[data-ingredient-id="${onion.id}"][data-part="minor"]`).inputValue(),
+    '300',
+  );
+  await page.getByRole('button', { name: 'Dismiss notification' }).click();
+  await page.screenshot({ path: `${output}/usage-desktop.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
+  await page.locator('#nav-btn-daily-usage').click();
+  await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
+  const gramRow = page.locator('.sheet-ingredient').filter({ hasText: '(Gram Flour)' });
+  assert.equal((await gramRow.locator('xpath=following-sibling::td[1]').innerText()).trim(), '19');
+  assert.equal(txns.length, 3);
+  await page.locator('#nav-btn-ingredients').click();
+  await page.getByRole('heading', { name: 'Ingredients & Stock', exact: true, level: 2 }).waitFor();
+  assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
+  if (await page.getByRole('button', { name: 'Dismiss notification' }).isVisible())
+    await page.getByRole('button', { name: 'Dismiss notification' }).click();
+  await page.screenshot({ path: `${output}/stock-desktop.png`, fullPage: true });
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#desktop-sidebar').isVisible(), false);
+  await page.pdf({
+    path: `${output}/stock-print.pdf`,
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
+  await page.emulateMedia({ media: 'screen' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: `${output}/stock-mobile.png`, fullPage: true });
+  const dimensions = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth,
+    width: innerWidth,
+    table: document.querySelector('.sheet-scroll')!.scrollWidth,
+    region: document.querySelector('.sheet-scroll')!.clientWidth,
+  }));
+  assert(dimensions.page <= dimensions.width + 1, JSON.stringify(dimensions));
+  assert(dimensions.table > dimensions.region);
+  await page.locator('.sheet-scroll').evaluate((el) => (el.scrollLeft = el.scrollWidth));
+  await page.screenshot({ path: `${output}/stock-mobile-right.png`, fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('#nav-btn-log-purchase').click();
+  await page.getByRole('heading', { name: 'Log Purchase', exact: true, level: 2 }).waitFor();
+  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('1');
+  await page.locator(`[data-ingredient-id="${rice.id}"][data-part="minor"]`).fill('250');
+  await page.getByLabel('Rice total cost', { exact: true }).fill('75');
+  await page.getByRole('button', { name: 'Save Purchase', exact: true }).click();
+  await page.getByText('Purchase saved. Stock has been updated.', { exact: true }).waitFor();
+  assert.equal(rpcCalls.at(-1).p_items[0].quantity, 1.25);
+  assert.equal(rpcCalls.at(-1).p_items[0].total_cost, 75);
+  await page.locator('#nav-btn-purchases').click();
+  await page.getByRole('heading', { name: 'Purchases', exact: true, level: 2 }).waitFor();
+  assert.equal(await page.locator('.sheet-table').count(), 1);
+  await page.locator('details summary').first().click();
+  await page.locator('details .sheet-table').waitFor();
+  assert.equal(await page.locator('.sheet-table').count(), 2);
+  await page.locator('#nav-btn-report').click();
+  await page.getByRole('heading', { name: 'Monthly Report', exact: true, level: 2 }).waitFor();
+  await page.getByLabel('Quantity sheet', { exact: true }).selectOption('closing');
+  assert.equal(
+    await page.getByRole('heading', { name: 'Monthly Closing Stock', exact: true }).count(),
+    1,
+  );
+  assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS: desktop sheet, kg/g entry, failed save and retry, OCR autofill, daily aggregation, stock, print, mobile scrolling; no page errors.',
+  );
+} catch (error) {
+  console.error('Browser state:', (await page.locator('body').innerText()).slice(-1400));
+  console.error('Page errors:', errors, 'RPC calls:', rpcCalls.length);
+  await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
+  throw error;
+} finally {
+  await browser.close();
+}

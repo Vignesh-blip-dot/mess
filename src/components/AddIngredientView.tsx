@@ -3,15 +3,14 @@ import { motion } from 'motion/react';
 import { Plus, PackagePlus, ArrowLeft, Scale, Trash2, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { UnitConversion } from '../types';
+import { IngredientNameDisplay } from '../lib/ingredientDisplay';
 
 export function AddIngredientView() {
   const { addIngredient, showToast, navigateTo } = useApp();
 
   const [name, setName] = useState('');
   const [nameTelugu, setNameTelugu] = useState('');
-  const [category, setCategory] = useState<import('../types').IngredientCategory>('provisions');
   const [unit, setUnit] = useState('kg');
-  const [tracksUsage, setTracksUsage] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Secondary packaging units state
@@ -45,8 +44,8 @@ export function AddIngredientView() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
-      showToast('Please enter an ingredient name', true);
+    if (!name.trim() || !nameTelugu.trim()) {
+      showToast('Please enter both English and Telugu names', true);
       return;
     }
     if (!unit.trim()) {
@@ -58,10 +57,10 @@ export function AddIngredientView() {
     const success = await addIngredient({
       name,
       name_telugu: nameTelugu.trim() || undefined,
-      category,
+      category: 'provisions',
       unit,
-      tracks_usage: tracksUsage,
-      conversions: category === 'provisions' ? conversions : [],
+      tracks_usage: true,
+      conversions,
     });
 
     setIsSubmitting(false);
@@ -92,7 +91,7 @@ export function AddIngredientView() {
             Add an Ingredient
           </h2>
           <p className="text-sm text-[#59635e] mt-1">
-            New provisions and perishable inventory entries. Items are permanent and cannot be deleted, preserving historic audit lines.
+            Add an ingredient to the shared stock and daily usage sheet. Existing history is preserved.
           </p>
         </div>
 
@@ -134,11 +133,12 @@ export function AddIngredientView() {
                 htmlFor="ing-name-te"
                 className="block text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1"
               >
-                Name (Telugu, Optional)
+                Name (Telugu)
               </label>
               <input
                 type="text"
                 id="ing-name-te"
+                required
                 placeholder="e.g. బియ్యం / కారం పొడి"
                 value={nameTelugu}
                 onChange={(e) => setNameTelugu(e.target.value)}
@@ -149,39 +149,12 @@ export function AddIngredientView() {
             {name.trim() && (
               <div className="sm:col-span-2 px-3 py-2 bg-[#f4f7f5] border border-[#e5e0d5] rounded-sm text-xs flex items-center gap-2">
                 <span className="text-[#59635e] font-semibold">Display Preview:</span>
-                <span className="font-semibold text-[#131715]">{name.trim()}</span>
-                {nameTelugu.trim() && (
-                  <span className="text-[#59635e]">({nameTelugu.trim()})</span>
-                )}
+                <IngredientNameDisplay name={name.trim()} nameTelugu={nameTelugu.trim()}/>
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {/* Category */}
-            <div>
-              <label
-                htmlFor="ing-cat"
-                className="block text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1"
-              >
-                Category
-              </label>
-              <select
-                id="ing-cat"
-                value={category}
-                onChange={(e) => {
-                  const newCat = e.target.value as import('../types').IngredientCategory;
-                  setCategory(newCat);
-                  // Perishables default to Purchase Only (false); Provisions default to Meal Breakdown (true)
-                  setTracksUsage(newCat !== 'perishable');
-                }}
-                className="w-full px-3 py-2 text-sm bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
-              >
-                <option value="provisions">Provisions (Stocked)</option>
-                <option value="perishable">Perishable (Daily)</option>
-              </select>
-            </div>
-
             {/* Unit */}
             <div>
               <label
@@ -201,33 +174,10 @@ export function AddIngredientView() {
               />
             </div>
 
-            {/* Tracks meal-wise usage */}
-            <div>
-              <label
-                htmlFor="ing-track"
-                className="block text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1"
-              >
-                Tracks Meal Usage?
-              </label>
-              <select
-                id="ing-track"
-                value={tracksUsage ? 'true' : 'false'}
-                onChange={(e) => setTracksUsage(e.target.value === 'true')}
-                className="w-full px-3 py-2 text-sm bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
-              >
-                <option value="false">No — Purchase Only (Perishables, Salt, Sugar)</option>
-                <option value="true">Yes — Meal Breakdown (Provisions)</option>
-              </select>
-              <span className="text-[11px] text-[#59635e] mt-1 block">
-                {category === 'perishable'
-                  ? 'Perishables default to Purchase Only (expense booked upon receipt).'
-                  : 'Provisions default to Meal Breakdown (expense booked upon usage).'}
-              </span>
-            </div>
           </div>
 
           {/* Secondary Packaging Units Configuration */}
-          {category === 'provisions' && (
+          {(
             <div className="p-3.5 bg-[#fafbf9] border border-[#e5e0d5] rounded-sm space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">

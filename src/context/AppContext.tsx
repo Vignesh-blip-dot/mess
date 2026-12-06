@@ -14,6 +14,7 @@ import {
   UnitConversion,
 } from '../types';
 import { createClient } from '@supabase/supabase-js';
+import { saveStockBatch, type StockBatch } from '../lib/stockBatch';
 import {
   getSupabase,
   supabase,
@@ -97,6 +98,7 @@ interface AppContextType {
     }[];
     usageDate: string;
     mealType?: 'breakfast' | 'lunch' | 'dinner' | '';
+    remarks?: string;
   }) => Promise<boolean>;
   updateIngredientConversions: (ingredientId: string, conversions: UnitConversion[]) => Promise<boolean>;
   stockAdjustment: (data: {
@@ -438,6 +440,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             current_price: price,
             created_at: row.created_at,
             created_by: row.created_by,
+            conversions: Array.isArray(row.conversions) ? row.conversions : [],
           };
           ingredientMap[ingId] = item;
           return item;
@@ -497,6 +500,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ingredient_id: ingId,
             txn_type: row.txn_type || row.type || 'usage',
             quantity: Number(row.quantity ?? row.qty ?? 0),
+            entered_quantity: row.entered_quantity == null ? null : Number(row.entered_quantity),
+            entered_unit: row.entered_unit || null,
             total_cost: Number(row.total_cost ?? row.cost ?? row.amount ?? 0),
             usage_date: row.usage_date || row.date || (row.created_at ? new Date(row.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]),
             meal_type: (row.meal_type as MealType) || null,
@@ -520,21 +525,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setTransactions(mappedTxns);
         }
 
-        // If ingredients were loaded from the table directly without stock computed,
-        // sum the transactions per ingredient
-        if (mappedTxns.length > 0) {
-          setIngredients((prev) =>
-            prev.map((ing) => {
-              const sumQty = mappedTxns
-                .filter((t) => t.ingredient_id === ing.ingredient_id)
-                .reduce((acc, t) => acc + t.quantity, 0);
-              return {
-                ...ing,
-                current_stock: ing.current_stock !== 0 ? ing.current_stock : sumQty,
-              };
-            })
-          );
-        }
+
       }
 
       // 3. Fetch Daily Expenditure Summary (check both table names)
@@ -1222,374 +1213,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   // =========================================================================
-  // MUTATIONS (DIRECT SUPABASE WRITE + LOCAL OPTIMISTIC UPDATE)
+  // STOCK AND REGISTER MUTATIONS
   // =========================================================================
 
-  // 1. Log a Purchase
-
-  const logPurchaseBatch = async ({
-    items,
-    usageDate,
-    vendor,
-  }: {
-    items: {
-      ingredientId: string;
-      quantity: number;
-      totalCost: number;
-      enteredQuantity?: number | null;
-      enteredUnit?: string | null;
-    }[];
-    usageDate: string;
-    vendor?: string;
-  }) => {
-    if (items.length === 0) return false;
-
-    const newTxns: StockTransaction[] = [];
-    const updatedIngsMap = new Map();
-    const payloads: any[] = [];
-    const auditLogsToAdd: any[] = [];
-    
-    let now = Date.now();
-    const batchCreatedAt = new Date().toISOString();
-
-    for (const item of items) {
-      const { ingredientId, quantity, totalCost, enteredQuantity, enteredUnit } = item;
-      const ing = ingredients.find((i) => i.ingredient_id === ingredientId) || updatedIngsMap.get(ingredientId);
-      if (!ing) {
-        showToast('Ingredient not found', true);
-        return false;
-      }
-
-      // Weighted average cost update only if quantity is positive
-      const currentStock = ing.current_stock;
-      const currentVal = currentStock * ing.current_price;
-      const addedStock = quantity || 0;
-      const addedVal = totalCost;
-      const updatedStock = Math.round((currentStock + addedStock) * 100) / 100;
-      const updatedPrice =
-        addedStock > 0 && updatedStock > 0
-          ? Math.round(((currentVal + addedVal) / updatedStock) * 100) / 100
-          : ing.current_price;
-
-      updatedIngsMap.set(ingredientId, { ...ing, current_stock: updatedStock, current_price: updatedPrice });
-
-      const newTxn: StockTransaction = {
-        id: `txn-${now++}`,
-        ingredient_id: ingredientId,
-        txn_type: 'purchase',
-        quantity,
-        entered_quantity: enteredQuantity ?? null,
-        entered_unit: enteredUnit ?? null,
-        total_cost: totalCost,
-        usage_date: usageDate,
-        vendor: vendor || null,
-        meal_type: null,
-        reason: null,
-        created_at: batchCreatedAt,
-        created_by: profile?.id || 'usr-anon',
-        created_by_name: profile?.name || 'Staff',
-        ingredients: {
-          name: ing.name,
-          name_telugu: ing.name_telugu,
-          category: ing.category,
-          unit: ing.unit,
-        },
-      };
-      newTxns.push(newTxn);
-
-      const txnPayload: any = {
-        ingredient_id: ingredientId,
-        txn_type: 'purchase',
-        quantity,
-        total_cost: totalCost,
-        usage_date: usageDate,
-        vendor: vendor || null,
-        created_at: batchCreatedAt,
-      };
-      if (enteredQuantity !== undefined && enteredQuantity !== null) {
-        txnPayload.entered_quantity = enteredQuantity;
-      }
-      if (enteredUnit) {
-        txnPayload.entered_unit = enteredUnit;
-      }
-      if (isValidUuid(profile?.id)) {
-        txnPayload.created_by = profile.id;
-      }
-      payloads.push(txnPayload);
-
-      // Audit Log fallback prep
-      const packagingDesc =
-        enteredQuantity && enteredUnit
-          ? `${enteredQuantity} ${enteredUnit} (${quantity} ${ing.unit})`
-          : quantity > 0
-          ? `${quantity} ${ing.unit}`
-          : '';
-      const qtyDesc = packagingDesc ? `${packagingDesc} ` : '';
-      auditLogsToAdd.push({
-        user_id: isValidUuid(profile?.id) ? profile.id : null,
-        user_name: profile?.name || 'Staff',
-        action: 'LOG_PURCHASE',
-        entity_name: 'stock_transactions',
-        reason: `Purchased ${qtyDesc}${ing.name} for ₹${totalCost.toLocaleString('en-IN')}${vendor ? ` from ${vendor}` : ''}`,
-      });
-    }
-
-    // Optimistic UI updates
-    setIngredients((prev) =>
-      prev.map((item) =>
-        updatedIngsMap.has(item.ingredient_id)
-          ? updatedIngsMap.get(item.ingredient_id)
-          : item
-      )
-    );
-    setTransactions((prev) => [...newTxns, ...prev]);
-
-    // Send write directly to Supabase
+  // Save ledger and stock together; update local state only from a confirmed receipt.
+  const recordStockBatch = async (batch: StockBatch) => {
+    if (!profile || !hasStockEditAccess) { showToast('Your account has view-only access.',true); return false; }
     try {
-      const client = getSupabase();
-      
-      let { error: txnErr } = await client.from('stock_transactions').insert(payloads); 
-      if (txnErr && (txnErr.message?.includes('entered_quantity') || txnErr.message?.includes('entered_unit') || txnErr.code === 'PGRST204')) {
-        // Fallback if Supabase table does not yet have entered_quantity / entered_unit columns
-        const cleanPayloads = payloads.map((p: any) => {
-          const { entered_quantity, entered_unit, ...rest } = p;
-          return rest;
-        });
-        const retryResult = await client.from('stock_transactions').insert(cleanPayloads);
-        txnErr = retryResult.error;
-      }
-      if (txnErr) throw txnErr;
-
-      // Update stock & unit price on ingredients table (safely handle schema variations)
-      for (const item of items) {
-         const { ingredientId } = item;
-         const updated = updatedIngsMap.get(ingredientId);
-         try {
-           await client
-             .from('ingredients')
-             .update({ current_stock: updated.current_stock, current_price: updated.current_price })
-             .eq('id', ingredientId);
-         } catch {
-           try {
-             await client
-               .from('ingredients')
-               .update({ current_price: updated.current_price })
-               .eq('id', ingredientId);
-           } catch {}
-         }
-      }
-
-      // Record Audit Logs
-      for (const log of auditLogsToAdd) {
-         await safeInsertAuditLog(log);
-      }
-      
-      showToast('Purchases logged successfully.');
-      return true;
-    } catch (e: any) {
-      console.error(e);
-      showToast(e.message ? `Failed to save purchases: ${e.message}. Changes have been reverted.` : 'Error recording purchases. Changes have been reverted.', true);
-      refreshDataFromSupabase();
-      return false;
-    }
-  };
-  // 2. Log Meal Usage
-  const logUsageBatch = async ({
-    items,
-    usageDate,
-    mealType,
-  }: {
-    items: {
-      ingredientId: string;
-      quantity: number;
-      enteredQuantity?: number | null;
-      enteredUnit?: string | null;
-    }[];
-    usageDate: string;
-    mealType?: 'breakfast' | 'lunch' | 'dinner' | '';
-  }) => {
-    if (items.length === 0) return false;
-
-    const newTxns: StockTransaction[] = [];
-    const updatedIngsMap = new Map();
-    const payloads: any[] = [];
-    const auditLogsToAdd: any[] = [];
-    
-    let now = Date.now();
-    let totalDeductionCost = 0;
-
-    for (const item of items) {
-      const { ingredientId, quantity, enteredQuantity, enteredUnit } = item;
-      const ing = ingredients.find((i) => i.ingredient_id === ingredientId) || updatedIngsMap.get(ingredientId);
-      if (!ing) {
-        showToast('Ingredient not found', true);
-        return false;
-      }
-
-      const itemCost = Math.round(quantity * ing.current_price * 100) / 100;
-      totalDeductionCost += itemCost;
-      const newStock = Math.max(0, Math.round((ing.current_stock - quantity) * 100) / 100);
-
-      updatedIngsMap.set(ingredientId, { ...ing, current_stock: newStock });
-      
-      const itemMeal = mealType || null;
-
-      const newTxn: StockTransaction = {
-        id: `txn-${now++}`,
-        ingredient_id: ingredientId,
-        txn_type: 'usage',
-        quantity: -Math.abs(quantity),
-        entered_quantity: enteredQuantity ? -Math.abs(enteredQuantity) : null,
-        entered_unit: enteredUnit ?? null,
-        total_cost: itemCost,
-        usage_date: usageDate,
-        vendor: null,
-        meal_type: itemMeal,
-        reason: null,
-        created_at: new Date().toISOString(),
-        created_by: profile?.id || 'usr-anon',
-        created_by_name: profile?.name || 'Staff',
-        ingredients: {
-          name: ing.name,
-          name_telugu: ing.name_telugu,
-          category: ing.category,
-          unit: ing.unit,
-        },
-      };
-      newTxns.push(newTxn);
-
-      const txnPayload: any = {
-        ingredient_id: ingredientId,
-        txn_type: 'usage',
-        quantity: -Math.abs(quantity),
-        total_cost: itemCost,
-        usage_date: usageDate,
-        meal_type: itemMeal,
-      };
-      if (enteredQuantity !== undefined && enteredQuantity !== null) {
-        txnPayload.entered_quantity = -Math.abs(enteredQuantity);
-      }
-      if (enteredUnit) {
-        txnPayload.entered_unit = enteredUnit;
-      }
-      if (isValidUuid(profile?.id)) {
-        txnPayload.created_by = profile.id;
-      }
-      payloads.push(txnPayload);
-
-      const usageDesc =
-        enteredQuantity && enteredUnit
-          ? `${Math.abs(enteredQuantity)} ${enteredUnit} (${Math.abs(quantity)} ${ing.unit})`
-          : `${Math.abs(quantity)} ${ing.unit}`;
-
-      auditLogsToAdd.push({
-        user_id: isValidUuid(profile?.id) ? profile.id : null,
-        user_name: profile?.name || 'Staff',
-        action: 'LOG_USAGE',
-        entity_name: 'stock_transactions',
-        reason: `Deducted ${usageDesc} ${ing.name} for ${itemMeal ? itemMeal.toUpperCase() : 'kitchen'} (₹${itemCost.toLocaleString('en-IN')})`,
-      });
-    }
-
-    setIngredients((prev) =>
-      prev.map((item) =>
-        updatedIngsMap.has(item.ingredient_id)
-          ? updatedIngsMap.get(item.ingredient_id)
-          : item
-      )
-    );
-    setTransactions((prev) => [...newTxns, ...prev]);
-
-    try {
-      const client = getSupabase();
-      
-      let { error: txnErr } = await client.from('stock_transactions').insert(payloads); 
-      if (txnErr && (txnErr.message?.includes('entered_quantity') || txnErr.message?.includes('entered_unit') || txnErr.code === 'PGRST204')) {
-        // Fallback if Supabase table does not yet have entered_quantity / entered_unit columns
-        const cleanPayloads = payloads.map((p: any) => {
-          const { entered_quantity, entered_unit, ...rest } = p;
-          return rest;
-        });
-        const retryResult = await client.from('stock_transactions').insert(cleanPayloads);
-        txnErr = retryResult.error;
-      }
-      if (txnErr) throw txnErr;
-
-      for (const item of items) {
-         const { ingredientId } = item;
-         const updated = updatedIngsMap.get(ingredientId);
-         try {
-           await client
-             .from('ingredients')
-             .update({ current_stock: updated.current_stock })
-             .eq('id', ingredientId);
-         } catch {}
-      }
-
-      
-      const existing = dailySummaries[usageDate] || {
-        usage_date: usageDate,
-        total_expenditure: 0,
-        student_count: null,
-        guest_count: null,
-        total_people: null,
-        cost_per_head: null,
-      };
-      
-      const newTotal = existing.total_expenditure + totalDeductionCost;
-      const totalPeople = existing.total_people;
-      const costPerHead = totalPeople && totalPeople > 0 ? newTotal / totalPeople : null;
-
-      setDailySummaries((prev) => ({
-        ...prev,
-        [usageDate]: { ...existing, total_expenditure: newTotal, cost_per_head: costPerHead },
+      const result = await saveStockBatch(getSupabase(),batch,`${getActiveCredentials().url}:${profile.id}`,sessionStorage);
+      const changed = new Map(result.ingredients.map(row => [String(row.id),row]));
+      setIngredients(prev => prev.map(ing => {
+        const row = changed.get(ing.ingredient_id);
+        return row ? { ...ing, current_stock:Number(row.current_stock), current_price:Number(row.current_price) } : ing;
       }));
-
-      await safeUpsertDailySummary({
-        usage_date: usageDate,
-        total_expenditure: newTotal,
-        student_count: existing.student_count,
-        guest_count: existing.guest_count,
-        total_people: totalPeople,
-        cost_per_head: costPerHead,
+      const saved: StockTransaction[] = result.transactions.map(row => {
+        const ing = ingredients.find(i => i.ingredient_id === row.ingredient_id);
+        return { ...row, quantity:Number(row.quantity), total_cost:Number(row.total_cost), created_by_name:profile.name,
+          ingredients:ing ? { name:ing.name, name_telugu:ing.name_telugu, category:ing.category, unit:ing.unit } : undefined };
       });
-
-
-      for (const log of auditLogsToAdd) {
-         await safeInsertAuditLog(log);
-      }
-      
-      showToast('Usages logged successfully.');
+      setTransactions(prev => [...saved, ...prev.filter(t => !saved.some(n => n.id === t.id))]);
+      showToast(batch.kind === 'usage' ? 'Usage saved. Stock has been updated.' : 'Purchase saved. Stock has been updated.');
+      // The receipt has already confirmed the save; refresh summaries and other users' changes.
+      void refreshDataFromSupabase();
       return true;
-    } catch (e: any) {
-      console.error(e);
-      showToast(e.message ? `Failed to save usage: ${e.message}. Changes have been reverted.` : 'Error recording usage. Changes have been reverted.', true);
-      refreshDataFromSupabase();
+    } catch (error: any) {
+      showToast(error.message || 'The save could not be confirmed. Retry this unchanged sheet.',true);
       return false;
     }
   };
+  const logPurchaseBatch: AppContextType['logPurchaseBatch'] = data => recordStockBatch({ ...data, kind:'purchase' });
+  const logUsageBatch: AppContextType['logUsageBatch'] = data => recordStockBatch({ ...data, kind:'usage' });
 
-  // Update secondary packaging conversions for an ingredient
   const updateIngredientConversions = async (ingredientId: string, conversions: UnitConversion[]) => {
-    setIngredients((prev) =>
-      prev.map((item) =>
-        item.ingredient_id === ingredientId ? { ...item, conversions } : item
-      )
-    );
-
+    if (!hasStockEditAccess && !hasFullEditAccess) return false;
+    if (conversions.some(c => !c.unit_name.trim() || !Number.isFinite(c.multiplier) || c.multiplier <= 0)) { showToast('Enter valid packaging names and multipliers.',true); return false; }
     try {
-      const client = getSupabase();
-      await client
-        .from('ingredients')
-        .update({ conversions })
-        .eq('id', ingredientId);
-      showToast('Packaging units updated successfully');
+      const { data, error } = await getSupabase().from('ingredients').update({ conversions }).eq('id',ingredientId).select('id').single();
+      if (error || !data) throw error || new Error('Ingredient was not updated.');
+      setIngredients(prev => prev.map(i => i.ingredient_id === ingredientId ? { ...i, conversions } : i));
+      showToast('Packaging units saved.');
       return true;
-    } catch (e: any) {
-      console.warn('Conversions update local notice:', e);
-      showToast('Packaging units updated (saved in session)');
-      return true;
-    }
+    } catch (e: any) { showToast(`Could not save packaging units: ${e.message}`,true); return false; }
   };
 
   // 3. Stock Adjustment
@@ -1611,7 +1275,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const changeVal = Math.round(Math.abs(quantityChange) * ing.current_price * 100) / 100;
-    const newStock = Math.max(0, Math.round((ing.current_stock + quantityChange) * 100) / 100);
+    const newStock = Math.max(0, Math.round((ing.current_stock + quantityChange) * 1000) / 1000);
 
     const newTxn: StockTransaction = {
       id: `txn-${Date.now()}`,
@@ -1804,7 +1468,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tracks_usage: boolean;
     conversions?: UnitConversion[];
   }) => {
-    let newId = `ing-${Date.now()}`;
+    if (!hasStockEditAccess && !hasFullEditAccess) return false;
+    if (!name.trim() || !name_telugu?.trim() || !unit.trim()) { showToast('Enter both ingredient names and its unit.',true); return false; }
+    let newId = '';
 
     try {
       const client = getSupabase();
@@ -1829,19 +1495,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .select()
         .single();
 
-      if (!insErr && dbItem) {
-        newId = String(dbItem.id || dbItem.ingredient_id || newId);
-      }
+      if (insErr || !dbItem) throw insErr || new Error('Ingredient was not saved.');
+      newId = String(dbItem.id || dbItem.ingredient_id);
 
       await safeInsertAuditLog({
         user_id: isValidUuid(profile?.id) ? profile.id : null,
         user_name: profile?.name || 'Staff',
         action: 'ADD_INGREDIENT',
         entity_name: 'ingredients',
-        reason: `Registered staple ingredient "${name.trim()}" (${category}, ${unit.trim()})`,
+        reason: `Registered ingredient "${name.trim()}" (${unit.trim()})`,
       });
-    } catch (err) {
-      console.warn('Add ingredient database write error:', err);
+    } catch (err: any) {
+      showToast(`Could not add ingredient: ${err.message || 'Database write failed.'}`,true);
+      return false;
     }
 
     const newIng: Ingredient = {
@@ -1868,31 +1534,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const ing = ingredients.find((i) => i.ingredient_id === ingredientId);
     if (!ing) return false;
 
+    if (!hasStockEditAccess && !hasFullEditAccess) return false;
     const nextActive = !ing.active;
-    setIngredients((prev) =>
-      prev.map((i) => (i.ingredient_id === ingredientId ? { ...i, active: nextActive } : i))
-    );
-
     try {
-      const client = getSupabase();
-      await client
-        .from('ingredients')
-        .update({ active: nextActive })
-        .eq('id', ingredientId);
-
-      await safeInsertAuditLog({
-        user_id: isValidUuid(profile?.id) ? profile.id : null,
-        user_name: profile?.name || 'Staff',
-        action: nextActive ? 'REACTIVATE_INGREDIENT' : 'DEACTIVATE_INGREDIENT',
-        entity_name: 'ingredients',
-        reason: `Marked ${ing.name} as ${nextActive ? 'Active' : 'Inactive'}`,
-      });
-    } catch (err) {
-      console.warn('Toggle ingredient database error:', err);
-    }
-
-    showToast(nextActive ? `${ing.name} reactivated.` : `${ing.name} marked inactive.`);
-    return true;
+      const { data, error } = await getSupabase().from('ingredients').update({ active:nextActive }).eq('id',ingredientId).select('id').single();
+      if (error || !data) throw error || new Error('Ingredient was not updated.');
+      setIngredients(prev => prev.map(i => i.ingredient_id === ingredientId ? { ...i, active:nextActive } : i));
+      await safeInsertAuditLog({ user_id:profile?.id, user_name:profile?.name, action:nextActive ? 'REACTIVATE_INGREDIENT' : 'DEACTIVATE_INGREDIENT', entity_name:'ingredients', reason:`Marked ${ing.name} as ${nextActive ? 'active' : 'inactive'}` });
+      showToast(nextActive ? `${ing.name} reactivated.` : `${ing.name} marked inactive.`);
+      return true;
+    } catch (error: any) { showToast(`Could not update ingredient: ${error.message}`,true); return false; }
   };
 
   const toggleIngredientTracksUsage = async (ingredientId: string) => {

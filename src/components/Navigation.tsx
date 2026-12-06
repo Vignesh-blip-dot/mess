@@ -133,7 +133,7 @@ export function Navigation() {
                 Hostel Mess Ledger
               </span>
               <h1 className="font-serif text-lg font-bold text-[#131715] leading-tight">
-                Provisions Register
+                Mess Register
               </h1>
             </div>
           </div>
@@ -271,7 +271,7 @@ export function Navigation() {
               Hostel Ledger
             </span>
             <span className="font-serif text-base font-bold text-[#131715] leading-tight block">
-              Provisions Register
+              Mess Register
             </span>
           </div>
         </div>

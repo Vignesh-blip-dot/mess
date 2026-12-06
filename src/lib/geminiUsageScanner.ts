@@ -1,9 +1,9 @@
 import { Ingredient, MealType } from '../types';
 import { findBestIngredientMatch } from './fuzzyMatch';
+import { isValidDate, localDate, matchSheetItem, parseQuantity } from './dailySheet';
 import {
   getGeminiApiKey,
   optimizeImageForOcr,
-  resolveBestUnit,
   callGeminiVisionJson,
   parseGeminiJsonResponse,
 } from './geminiCore';
@@ -48,33 +48,34 @@ export async function scanMealUsageSheet(
   onProgress?.(`Optimizing usage sheet photo for Page ${pageNumber}...`);
   const { base64Data, mimeType } = await optimizeImageForOcr(file);
 
-  const provisions = registeredIngredients.filter(
-    (i) => i.category === 'provisions' && i.active && i.tracks_usage
-  );
+  const ingredients = registeredIngredients.filter(i => i.active);
 
-  const inventoryCatalog = provisions
+  const inventoryCatalog = ingredients
     .map((ing) => {
       const units = [
         ing.unit,
         ...(ing.conversions?.map((c) => `${c.unit_name} (=${c.multiplier}${ing.unit})`) || []),
       ];
-      return `ID: "${ing.ingredient_id}" | Name: "${ing.name}"${ing.name_telugu ? ` (${ing.name_telugu})` : ''} | Current Stock: ${ing.current_stock} ${ing.unit} | Units: [${units.join(', ')}]`;
+      return `ID: "${ing.ingredient_id}" | Name: "${ing.name}"${ing.name_telugu ? ` (${ing.name_telugu})` : ''} | Sheet label: ${matchSheetItem(ing)?.telugu || ing.name_telugu || ing.name} (${matchSheetItem(ing)?.english || ing.name}) | Units: [${units.join(', ')}]`;
     })
     .join('\n');
 
-  const currentYear = new Date().getFullYear();
+  const currentYear = localDate().slice(0,4);
 
   const systemPrompt = `You are a specialized AI parser for Indian student hostel mess daily kitchen ingredient usage chits, registers, consumption logs, and issue slips.
-Your task is to accurately extract which provisional ingredients and quantities were taken out/consumed from the store room for cooking.
+Your task is to accurately extract which ingredients and quantities were taken out/consumed from the store room for cooking.
 
 CRITICAL MANDATORY RULES:
 1. ONLY QUANTITIES AND DATE: Usage sheets contain ingredient names, quantities used, units, and date of usage. There are NO prices, rates, or taxes on usage sheets. Do NOT try to extract prices or costs.
 2. MEAL TYPE (COMPLETELY OPTIONAL): Meal type is completely optional. Only if the sheet explicitly writes "Breakfast" / "Tiffin", "Lunch", or "Dinner" / "Night", set it to "breakfast", "lunch", or "dinner". If not explicitly mentioned, always return null.
-3. MULTI-PAGE & CONTINUATION:
+3. PRINTED SHEET LAYOUT: The form has three side-by-side ingredient blocks. Each block has an ingredient name and separate Kgs./gms. columns. Read each row within its block; never associate a number from a neighbouring block. Only extract rows with a handwritten quantity. Empty quantity cells mean no entry: omit them. Do not fill printed ingredient names with guessed quantities.
+4. QUANTITIES: Add handwritten expressions such as "5+14" = 19 and "1+3" = 4. A value in the kg column is kilograms (0.3 means 0.3 kg); combine a separate grams value (2 kg and 300 g = 2.3 kg). Respect L/ml and count units where indicated. Do not assume bags, tins, or packets. If a written quantity is unreadable, return null with low confidence; never default to 1. Extract named extra ingredients in Remarks, e.g. "Ragi-3", even when they have no matching catalog ID.
+5. REPEATED NAMES: Extract each handwritten entry once. If the same ingredient appears twice on the printed form, include only the quantities actually written in its cells; do not copy a quantity to a blank duplicate row.
+6. MULTI-PAGE & CONTINUATION:
    - If this sheet indicates more items follow on the next page (e.g. "continued...", "PTO", or arrow), set "is_continued": true.
    - If this is Page 2 or a continuation sheet, extract all ingredients and quantities on this page.
 
-The user tracks inventory for these registered provisions:
+The user tracks inventory for these registered ingredients:
 ${inventoryCatalog}
 
 Instructions:
@@ -83,11 +84,11 @@ Instructions:
    - Do NOT default to past years like 2024 or 2025 unless explicitly written.
    - If absent or unclear, return null.
 2. Identify Meal Type ONLY if explicitly specified ("breakfast", "lunch", "dinner", or null). Default is null.
-3. Extract each provisional ingredient used:
+3. Extract each ingredient used:
    - "raw_name": The exact item text written on the usage sheet (e.g., "Rice", "Sona Masoori", "Toor Dal", "Oil", "Chilli Powder", "Salt").
-   - "matched_ingredient_id": The ID of the matching provision from the catalog above, or null if no match.
+   - "matched_ingredient_id": The ID of the matching ingredient from the catalog above, or null if no match.
    - "quantity": Number of units used (numeric e.g., 2, 5, 25, 50, 1.5).
-   - "unit": The packaging unit used (e.g. "25 kg Bag", "50 kg Bag", "15 L Tin", "1 kg Packet", "kg", "litre", "pcs"). Match catalog unit names where appropriate.
+   - "unit": The measured unit (kg, g, litre, ml, or pcs). Only use a packaging unit when explicitly written on the sheet.
    - "confidence": A score from 0.0 to 1.0 of your certainty.
 4. Exclude non-food utensils or cleaning items if any appear.
 5. Return a STRICT JSON object with no markdown fences, matching:
@@ -99,7 +100,7 @@ Instructions:
     {
       "raw_name": string,
       "matched_ingredient_id": string | null,
-      "quantity": number,
+      "quantity": number | null,
       "unit": string,
       "confidence": number
     }
@@ -134,22 +135,22 @@ Instructions:
 
     if (item.matched_ingredient_id) {
       matchedIng =
-        provisions.find((p) => p.ingredient_id === item.matched_ingredient_id) || null;
+        ingredients.find((p) => p.ingredient_id === item.matched_ingredient_id) || null;
     }
 
     if (!matchedIng) {
-      const fuzzy = findBestIngredientMatch(rawName, provisions);
+      const sheetItem = matchSheetItem({ name: rawName });
+      const matches = sheetItem ? ingredients.filter(ing => matchSheetItem(ing)?.key === sheetItem.key) : [];
+      const fuzzy = matches.length === 1 ? { ingredient: matches[0], confidence: 0.95 } : matches.length > 1 ? { ingredient:null, confidence:0 } : findBestIngredientMatch(rawName, ingredients);
       matchedIng = fuzzy.ingredient;
       if (fuzzy.confidence > 0) {
-        confidence = fuzzy.confidence;
+        confidence = Math.min(confidence, fuzzy.confidence);
       }
     }
 
-    const qty = Math.max(0.01, parseFloat(item.quantity) || 1);
-    let resolvedUnit = item.unit || 'kg';
-    if (matchedIng) {
-      resolvedUnit = resolveBestUnit(item.unit, matchedIng);
-    }
+    const qty = parseQuantity(item.quantity) ?? 0;
+    const resolvedUnit = String(item.unit || matchedIng?.unit || 'kg').trim();
+    if (!qty) confidence = 0;
 
     extractedItems.push({
       id: `ext-usage-${Date.now()}-${pageNumber}-${i}-${Math.random().toString(36).substring(2, 6)}`,
@@ -164,15 +165,7 @@ Instructions:
     });
   }
 
-  let validDate = null;
-  if (parsed?.usage_date && /^\d{4}-\d{2}-\d{2}$/.test(parsed.usage_date)) {
-    // Autocorrect if OCR mistakenly tagged 2024 for an active 2026+ mess session
-    if (parsed.usage_date.startsWith('2024-') && currentYear >= 2026) {
-      validDate = parsed.usage_date.replace(/^2024-/, `${currentYear}-`);
-    } else {
-      validDate = parsed.usage_date;
-    }
-  }
+  const validDate = typeof parsed?.usage_date === 'string' && isValidDate(parsed.usage_date) ? parsed.usage_date : null;
 
   let validMeal: MealType | null = null;
   if (['breakfast', 'lunch', 'dinner'].includes(String(parsed?.meal_type).toLowerCase())) {
