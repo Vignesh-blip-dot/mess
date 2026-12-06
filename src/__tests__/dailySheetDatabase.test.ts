@@ -147,3 +147,254 @@ describe('daily-sheet SQL migration and transactional writes', () => {
     expect(await count('stock_transactions')).toBe(1);
   });
 });
+
+describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
+  let liveDb: PGlite;
+  let liveToday: string;
+  const liveQuery = async (sql: string, params: any[] = []) => (await liveDb.query<any>(sql, params)).rows;
+  const asLiveUser = (id: string) => liveQuery("select set_config('request.jwt.claim.sub',$1,false)", [id]);
+  const liveSave = (
+    items: any[],
+    kind = 'usage',
+    id = crypto.randomUUID(),
+    date = liveToday,
+    vendor: string | null = null,
+  ) =>
+    liveQuery('select public.record_mess_batch($1,$2,$3,$4::jsonb,null,$5,$6) as result', [
+      id,
+      kind,
+      date,
+      JSON.stringify(items),
+      vendor,
+      '\n\n\nRagi - 3',
+    ]);
+  const liveStock = async () =>
+    Number(
+      (await liveQuery('select current_stock::float as stock from ingredient_current_stock where ingredient_id=$1', [rice]))[0]
+        .stock,
+    );
+
+  beforeAll(async () => {
+    liveDb = new PGlite();
+    await liveDb.exec(`
+      create schema auth;
+      create table auth.users(id uuid primary key);
+      create role anon;
+      create role authenticated;
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+      $$;
+
+      create table public.profiles (
+        id uuid primary key references auth.users on delete cascade,
+        name text not null,
+        role text not null check (role in ('admin','incharge','coordinator')) default 'coordinator',
+        email text,
+        active boolean not null default true,
+        created_at timestamptz not null default now()
+      );
+      create table public.ingredients (
+        id uuid primary key default gen_random_uuid(),
+        name text not null unique,
+        name_telugu text,
+        category text not null check (category in ('provisions','perishable')),
+        unit text not null default 'kg',
+        unit_to_kg numeric,
+        tracks_usage boolean not null default true,
+        current_price numeric not null default 0,
+        active boolean not null default true,
+        created_by uuid references public.profiles(id),
+        created_at timestamptz not null default now()
+      );
+      create table public.stock_transactions (
+        id uuid primary key default gen_random_uuid(),
+        ingredient_id uuid not null references public.ingredients(id),
+        txn_type text not null check (txn_type in ('purchase','usage','adjustment')),
+        quantity numeric not null,
+        unit_price numeric,
+        total_cost numeric,
+        usage_date date not null default current_date,
+        meal_type text check (meal_type in ('breakfast','lunch','dinner','snacks','general') or meal_type is null),
+        vendor text,
+        reason text,
+        created_by uuid not null references public.profiles(id),
+        created_at timestamptz not null default now(),
+        constraint quantity_sign_matches_type check (
+          (txn_type = 'purchase' and quantity > 0) or
+          (txn_type = 'usage' and quantity < 0) or
+          txn_type = 'adjustment'
+        ),
+        constraint vendor_only_for_purchase check (txn_type = 'purchase' or vendor is null)
+      );
+      create table public.coordinator_assignments (
+        id uuid primary key default gen_random_uuid(),
+        user_id uuid not null references public.profiles(id),
+        duty_start_date date not null,
+        duty_end_date date not null,
+        reason text,
+        created_by uuid references public.profiles(id),
+        created_at timestamptz not null default now()
+      );
+      create table public.daily_headcount (
+        id uuid primary key default gen_random_uuid(),
+        attendance_date date not null,
+        student_count integer,
+        guest_count integer,
+        student_count_updated_by uuid,
+        guest_count_updated_by uuid,
+        updated_at timestamptz not null default now()
+      );
+      create table public.audit_log (
+        id uuid primary key default gen_random_uuid(),
+        user_id uuid references public.profiles(id),
+        action text not null,
+        entity_name text not null,
+        entity_id uuid not null,
+        before_value jsonb,
+        after_value jsonb,
+        reason text,
+        highlighted boolean not null default false,
+        highlight_reason text check (highlight_reason in ('adjustment','grace_edit')),
+        created_at timestamptz not null default now()
+      );
+      create view public.ingredient_current_stock as
+        select i.id as ingredient_id, i.name, i.unit, i.category, i.current_price, i.active,
+          coalesce(sum(st.quantity), 0::numeric) as current_stock
+        from public.ingredients i
+        left join public.stock_transactions st on st.ingredient_id = i.id
+        group by i.id, i.name, i.unit, i.category, i.current_price, i.active;
+      create view public.daily_expenditure_summary as
+        with exp as (
+          select usage_date as d, sum(total_cost) as total_expenditure
+          from public.stock_transactions where txn_type = 'usage' group by usage_date
+        ), hc as (
+          select attendance_date as d, student_count, guest_count from public.daily_headcount
+        ), days as (
+          select d from exp union select d from hc
+        )
+        select days.d as usage_date, coalesce(exp.total_expenditure, 0::numeric) as total_expenditure,
+          hc.student_count, hc.guest_count,
+          case when hc.student_count is null and hc.guest_count is null then null::integer
+               else coalesce(hc.student_count, 0) + coalesce(hc.guest_count, 0) end as total_people,
+          case when coalesce(hc.student_count, 0) + coalesce(hc.guest_count, 0) > 0
+               then round(coalesce(exp.total_expenditure, 0::numeric) / (coalesce(hc.student_count, 0) + coalesce(hc.guest_count, 0))::numeric, 2)
+               else null::numeric end as cost_per_head
+        from days left join exp on exp.d = days.d left join hc on hc.d = days.d order by days.d desc;
+
+      create function public.current_role() returns text language sql security definer as $$
+        select role from public.profiles where id = auth.uid();
+      $$;
+      create function public.coordinator_is_on_duty(p_user_id uuid, p_as_of date default current_date) returns boolean language sql security definer as $$
+        select exists (select 1 from public.coordinator_assignments where user_id = p_user_id and p_as_of between duty_start_date and duty_end_date);
+      $$;
+      create function public.coordinator_access_level(p_user_id uuid, p_as_of date default current_date) returns text language sql security definer as $$
+        select case
+          when exists (select 1 from public.coordinator_assignments where user_id = p_user_id and p_as_of between duty_start_date and duty_end_date) then 'edit'
+          when exists (select 1 from public.coordinator_assignments where user_id = p_user_id and p_as_of > duty_end_date and p_as_of <= duty_end_date + 15) then 'grace'
+          else 'none'
+        end;
+      $$;
+      create function public.audit_log_trigger() returns trigger language plpgsql security definer set search_path = public as $$
+      declare
+        v_user uuid := auth.uid();
+        v_is_grace boolean := false;
+        v_highlight text;
+      begin
+        if (to_jsonb(new) ->> 'txn_type') <> 'adjustment' then
+          v_is_grace := public.coordinator_access_level(nullif(to_jsonb(new) ->> 'created_by', '')::uuid) = 'grace';
+        end if;
+        v_highlight := case when (to_jsonb(new) ->> 'txn_type') = 'adjustment' then 'adjustment' when v_is_grace then 'grace_edit' else null end;
+        insert into public.audit_log(user_id, action, entity_name, entity_id, after_value, reason, highlighted, highlight_reason)
+        values (v_user, 'insert', tg_table_name, new.id, to_jsonb(new), (to_jsonb(new) ->> 'reason'), v_highlight is not null, v_highlight);
+        return new;
+      end $$;
+      create trigger trg_audit_stock_transactions after insert or update or delete on public.stock_transactions
+        for each row execute function public.audit_log_trigger();
+
+      create function public.ingredients_before_update() returns trigger language plpgsql as $$
+      begin
+        if public.current_role() = 'coordinator' and pg_trigger_depth() <= 1 then
+          if not public.coordinator_is_on_duty(auth.uid()) then
+            raise exception 'You do not have edit access right now.';
+          end if;
+          if new.name is distinct from old.name or new.name_telugu is distinct from old.name_telugu
+             or new.category is distinct from old.category or new.unit is distinct from old.unit
+             or new.unit_to_kg is distinct from old.unit_to_kg or new.tracks_usage is distinct from old.tracks_usage
+             or new.current_price is distinct from old.current_price or new.created_by is distinct from old.created_by
+             or new.created_at is distinct from old.created_at then
+            raise exception 'Coordinators may only mark an ingredient active or inactive.';
+          end if;
+        end if;
+        return new;
+      end $$;
+      create trigger trg_ingredients_before_update before update on public.ingredients
+        for each row execute function public.ingredients_before_update();
+    `);
+    await liveDb.exec(
+      readFileSync(new URL('../../scripts/sql/daily_sheet_migration.sql', import.meta.url), 'utf8'),
+    );
+    liveToday = (
+      await liveQuery("select to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD') as today")
+    )[0].today;
+    for (const [id, role] of [
+      [admin, 'admin'],
+      [coordinator, 'coordinator'],
+      [incharge, 'incharge'],
+    ]) {
+      await liveQuery('insert into auth.users values($1)', [id]);
+      await liveQuery('insert into profiles(id,name,role) values($1,$2,$2)', [id, role]);
+    }
+  }, 30000);
+
+  beforeEach(async () => {
+    await liveDb.exec('truncate audit_log, stock_transactions, mess_entry_batches, coordinator_assignments, ingredients cascade;');
+    await liveQuery(
+      "insert into ingredients(id,name,name_telugu,category,unit,current_price) values($1,'Rice','బియ్యం','provisions','kg',50),($2,'Ghee','నెయ్యి','perishable','kg',580)",
+      [rice, sugar],
+    );
+    await asLiveUser(admin);
+    await liveQuery(
+      "insert into stock_transactions(ingredient_id,txn_type,quantity,total_cost,usage_date,created_by) values($1,'purchase',10,500,$3,$4),($2,'purchase',5,2900,$3,$4)",
+      [rice, sugar, liveToday, admin],
+    );
+  });
+
+  afterAll(async () => {
+    await liveDb?.close();
+  });
+
+  it('computes dynamic stock, preserves triggers/views, and logs via audit_log_trigger', async () => {
+    const res = await liveSave([{ ingredient_id: rice, quantity: 0.3 }]);
+    expect(Number(res[0].result.ingredients[0].current_stock)).toBe(9.7);
+    expect(await liveStock()).toBe(9.7);
+    expect(
+      Number((await liveQuery('select total_expenditure::float as exp from daily_expenditure_summary where usage_date=$1', [liveToday]))[0].exp),
+    ).toBe(15);
+    const logs = await liveQuery("select entity_name, reason from audit_log where entity_name='stock_transactions' order by created_at desc limit 1");
+    expect(logs[0].reason).toBe('\n\n\nRagi - 3');
+  });
+
+  it('allows on-duty & grace-period coordinator purchases while blocking direct coordinator price edits', async () => {
+    await asLiveUser(coordinator);
+    await liveQuery(
+      'insert into coordinator_assignments(user_id,duty_start_date,duty_end_date) values($1,$2::date - 20,$2::date - 2)',
+      [coordinator, liveToday],
+    );
+    const graceDate = (await liveQuery('select ($1::date - 5)::text as d', [liveToday]))[0].d;
+    await liveSave([{ ingredient_id: rice, quantity: 5, total_cost: 300 }], 'purchase', crypto.randomUUID(), graceDate, 'Sri Sai Traders');
+    expect(await liveStock()).toBe(15);
+    expect(
+      Number((await liveQuery('select current_price::float as p from ingredients where id=$1', [rice]))[0].p),
+    ).toBe(53.33);
+    const audit = (await liveQuery("select highlight_reason from audit_log where highlight_reason='grace_edit'"))[0];
+    expect(audit.highlight_reason).toBe('grace_edit');
+
+    await expect(liveQuery('update ingredients set current_price = 99 where id = $1', [rice])).rejects.toThrow();
+
+    // Can also be reapplied safely without dropping views or failing on trg_audit_stock_transactions
+    await liveDb.exec(
+      readFileSync(new URL('../../scripts/sql/daily_sheet_migration.sql', import.meta.url), 'utf8'),
+    );
+    expect(await liveStock()).toBe(15);
+  });
+});
