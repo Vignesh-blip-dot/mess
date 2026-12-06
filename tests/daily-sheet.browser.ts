@@ -193,7 +193,24 @@ await context.route('**/*', async (route) => {
     if (table === 'ingredients') return json(ingredients);
     if (table === 'ingredient_current_stock')
       return json(ingredients.map((i) => ({ ...i, ingredient_id: i.id })));
-    if (table === 'stock_transactions') return json(txns);
+    if (table === 'stock_transactions') {
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON();
+        const row = {
+          id: crypto.randomUUID(),
+          ...body,
+          created_at: new Date().toISOString(),
+          created_by: body.created_by || profile.id,
+        };
+        const ing = ingredients.find((i) => i.id === row.ingredient_id);
+        if (ing) ing.current_stock = Math.round((ing.current_stock + row.quantity) * 1000) / 1000;
+        txns = [row, ...txns];
+        return json(
+          route.request().headers().accept?.includes('vnd.pgrst.object') ? row : [row],
+        );
+      }
+      return json(txns);
+    }
     if (table === 'profiles')
       return json(
         route.request().headers().accept?.includes('vnd.pgrst.object') ? profile : [profile],
@@ -258,9 +275,8 @@ await context.route('**/*', async (route) => {
 });
 try {
   await page.goto(origin);
-  assert.equal(await page.locator('#nav-btn-adjustment').count(), 0);
+  assert.equal(await page.locator('#nav-btn-adjustment').count(), 1);
   assert.equal(await page.locator('#nav-btn-adjustment-requests').count(), 0);
-  assert.equal(await page.getByText('Stock Adjustment', { exact: true }).count(), 0);
   assert.equal(await page.getByText('Adjustment Requests', { exact: true }).count(), 0);
   await page.locator('#nav-btn-log-usage').click();
   await page.getByRole('heading', { name: 'Log Meal Usage', exact: true }).waitFor();
@@ -406,6 +422,17 @@ try {
     1,
   );
   assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
+  await page.locator('#nav-btn-adjustment').click();
+  await page.getByRole('heading', { name: 'Stock Adjustment Workbench', exact: true, level: 2 }).waitFor();
+  await page.getByRole('button', { name: /Ragi Flour/ }).first().click();
+  assert.equal(await page.getByText('Submit for Approval', { exact: true }).count(), 0);
+  assert.equal(await page.getByText(/Skip Request Queue/i).count(), 0);
+  await page.getByRole('button', { name: 'Add Stock', exact: true }).click();
+  await page.getByPlaceholder('0.000', { exact: true }).fill('0.5');
+  await page.locator('main select').selectOption('Found in Storage');
+  await page.getByRole('button', { name: 'Stamp Adjustment', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm & Stamp', exact: true }).click();
+  await page.getByText('Stock adjusted: Ragi Flour is now 100.5 kg', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
     'PASS: desktop sheet, kg/g entry, failed save and retry, OCR autofill, daily aggregation, stock, print, mobile scrolling; no page errors.',

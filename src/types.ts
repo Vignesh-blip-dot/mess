@@ -109,6 +109,7 @@ export type PageId =
   | 'ingredients'
   | 'log-purchase'
   | 'log-usage'
+  | 'adjustment'
   | 'add-ingredient'
   | 'daily-usage'
   | 'headcount'

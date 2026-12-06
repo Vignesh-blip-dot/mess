@@ -111,6 +111,12 @@ interface AppContextType {
     mealType?: 'breakfast' | 'lunch' | 'dinner' | '';
     remarks?: string;
   }) => Promise<boolean>;
+  stockAdjustment: (data: {
+    ingredientId: string;
+    quantityChange: number;
+    usageDate: string;
+    reason: string;
+  }) => Promise<boolean>;
   addIngredient: (data: {
     name: string;
     name_telugu?: string;
@@ -1292,6 +1298,122 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // 3b. Direct Stock Adjustment (without request/approval queue)
+  const stockAdjustment: AppContextType['stockAdjustment'] = async ({
+    ingredientId,
+    quantityChange,
+    usageDate,
+    reason,
+  }) => {
+    const ing = ingredients.find((i) => i.ingredient_id === ingredientId);
+    if (!ing) {
+      showToast('Ingredient not found', true);
+      return false;
+    }
+    if (!profile || (!hasStockEditAccess && !hasFullEditAccess)) {
+      showToast('Your account has view-only access.', true);
+      return false;
+    }
+
+    const roundedChange = Math.round(quantityChange * 1000) / 1000;
+    if (!Number.isFinite(roundedChange) || roundedChange === 0) {
+      showToast('Enter a non-zero adjustment quantity.', true);
+      return false;
+    }
+    const newStock = Math.round((ing.current_stock + roundedChange) * 1000) / 1000;
+    if (newStock < 0) {
+      showToast(`Insufficient stock for ${ing.name}: ${ing.current_stock} ${ing.unit} available.`, true);
+      return false;
+    }
+    const changeVal = Math.round(Math.abs(roundedChange) * ing.current_price * 100) / 100;
+
+    try {
+      const client = getSupabase();
+      const txnPayload: any = {
+        ingredient_id: ingredientId,
+        txn_type: 'adjustment',
+        quantity: roundedChange,
+        total_cost: changeVal,
+        usage_date: usageDate,
+        reason,
+      };
+      if (isValidUuid(profile?.id)) {
+        txnPayload.created_by = profile.id;
+      }
+      const { data: insertedTxn, error: txnErr } = await client
+        .from('stock_transactions')
+        .insert(txnPayload)
+        .select('id')
+        .single();
+      if (txnErr || !insertedTxn) throw txnErr || new Error('Stock adjustment was not saved.');
+
+      try {
+        await client
+          .from('ingredients')
+          .update({ current_stock: newStock })
+          .eq('id', ingredientId);
+      } catch {}
+
+      const newTxn: StockTransaction = {
+        id: String(insertedTxn.id || `txn-${Date.now()}`),
+        ingredient_id: ingredientId,
+        txn_type: 'adjustment',
+        quantity: roundedChange,
+        total_cost: changeVal,
+        usage_date: usageDate,
+        meal_type: null,
+        vendor: null,
+        reason,
+        created_at: new Date().toISOString(),
+        created_by: profile?.id || 'usr-anon',
+        created_by_name: profile?.name || 'Staff',
+        ingredients: {
+          name: ing.name,
+          name_telugu: ing.name_telugu,
+          category: ing.category,
+          unit: ing.unit,
+        },
+      };
+
+      setIngredients((prev) =>
+        prev.map((item) =>
+          item.ingredient_id === ingredientId ? { ...item, current_stock: newStock } : item,
+        ),
+      );
+      setTransactions((prev) => [newTxn, ...prev]);
+
+      const auditReason = `${reason} (${roundedChange > 0 ? '+' : ''}${roundedChange} ${ing.unit} ${ing.name})`;
+      const audit: AuditLogEntry = {
+        id: `aud-${Date.now()}`,
+        created_at: new Date().toISOString(),
+        user_id: profile?.id || 'usr-anon',
+        user_name: profile?.name || 'Staff',
+        action: 'STOCK_ADJUSTMENT',
+        entity_name: 'stock_transactions',
+        highlight_reason: 'adjustment',
+        reason: auditReason,
+      };
+      setAuditLogs((prev) => [audit, ...prev]);
+
+      await safeInsertAuditLog({
+        user_id: isValidUuid(profile?.id) ? profile.id : null,
+        user_name: profile?.name || 'Staff',
+        action: 'STOCK_ADJUSTMENT',
+        entity_name: 'stock_transactions',
+        highlight_reason: 'adjustment',
+        reason: auditReason,
+      });
+
+      void refreshDataFromSupabase();
+    } catch (error: any) {
+      showToast(`Adjustment DB error: ${error?.message || JSON.stringify(error)}`, true);
+      return false;
+    }
+
+    showToast(`Stock adjusted: ${ing.name} is now ${newStock} ${ing.unit}`);
+    return true;
+  };
+
   // 4. Add Ingredient
   const addIngredient = async ({
     name,
@@ -1748,6 +1870,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logUsageBatch,
         updateIngredientConversions,
         updateDailyUsageBatch,
+        stockAdjustment,
         addIngredient,
         toggleIngredientActive,
         toggleIngredientTracksUsage,
