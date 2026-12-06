@@ -317,6 +317,20 @@ export function ScanBillModal({
       const next = [...prev];
       const item = { ...next[index], [field]: value };
 
+      if (field === 'unit') {
+        const ing = ingredients.find((p) => p.ingredient_id === item.matched_ingredient_id);
+        const prevUnit = next[index].unit;
+        if (
+          ing &&
+          toBaseQuantity(item.quantity, prevUnit, ing) == null &&
+          toBaseQuantity(item.quantity, String(value), ing) != null &&
+          item.total_cost > 0
+        ) {
+          // Clear per-unit rate so adjusting quantity to bags/tins keeps total invoice cost intact
+          item.rate = null;
+        }
+      }
+
       // If ingredient changed, adjust unit to match new ingredient's units
       if (field === 'matched_ingredient_id') {
         const ing = ingredients.find((p) => p.ingredient_id === value);
@@ -1126,6 +1140,11 @@ export function ScanBillModal({
                               </div>
                             </div>
                           </div>
+                          {hasBadUnit && selectedIng && (
+                            <p className="text-[11px] text-[#942426]">
+                              Select <strong>{selectedIng.unit}</strong> and enter the quantity in {selectedIng.unit} (total ₹{item.total_cost.toLocaleString('en-IN')} will be preserved), or add a <strong>{item.unit}</strong> packaging conversion under Ingredients &amp; Stock.
+                            </p>
+                          )}
                         </div>
                       );
                     })}

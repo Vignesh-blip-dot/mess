@@ -1,7 +1,6 @@
-import { trackedSheetIngredients } from './dailySheet';
+import { parseQuantity, toBaseQuantity, trackedSheetIngredients } from './dailySheet';
 import { Ingredient } from '../types';
 import { findBestIngredientMatch } from './fuzzyMatch';
-import { parseQuantity } from './dailySheet';
 import {
   SUSPENDED_KEY_PREFIXES,
   isSuspendedKey,
@@ -89,25 +88,34 @@ Your task is to accurately extract line items from this wholesale grocery / Kira
 The user tracks inventory for these registered ingredients:
 ${inventoryCatalog}
 
-CRITICAL MANDATORY RULE — ALWAYS USE "Rate (Incl. of Tax)":
+CRITICAL MANDATORY RULE — ALWAYS USE "Rate (Incl. of Tax)" & BILL PACK WEIGHTS:
 Many Indian wholesale GST invoices have multiple rate columns:
-1. "Rate (Incl. of Tax)" (Unit rate including GST)
+1. "Rate (Incl. of Tax)" (Unit rate including GST — per the invoice's "per" column: pcs, kgs, TINS)
 2. "Rate" (Base taxable rate excluding GST)
-3. "Amount" (Pre-tax subtotal = Quantity * base rate)
+3. "Amount" (Pre-tax subtotal = billed_quantity * base rate)
 
 YOU MUST ALWAYS EXTRACT AND USE "Rate (Incl. of Tax)"!
-- "rate": Must be the unit rate from the "Rate (Incl. of Tax)" column. DO NOT extract the pre-tax "Rate" column.
-- "total_cost": Calculate strictly as: quantity * rate_incl_of_tax. DO NOT copy the pre-tax "Amount" column from the bill if it excludes tax.
+- "billed_quantity": Exact numeric value in the invoice's "Quantity" column (e.g., 250 for "ATTA 2KGS" with "250 pcs", 30 for "DHANIYA POWDER 500GMS" with "30 pcs", 10 for "TURMERIC" with "10.000 kgs").
+- "billed_unit": Unit in the invoice's "per" column (e.g., "pcs", "kgs", "TINS").
+- "billed_rate_incl_tax": Exact numeric value in the "Rate (Incl. of Tax)" column (price per billed_unit, e.g., 95.00 per pcs, 105.00 per pcs, 2595.00 per TIN). DO NOT use pre-tax "Rate".
+- "total_cost": Calculate strictly as: billed_quantity * billed_rate_incl_tax. DO NOT copy the pre-tax "Amount" column, and NEVER multiply kg-weight by per-pcs rate!
+- Converting packs ("pcs") to weight ("kg") vs count units ("tin", "bag", "bottle", "pieces"):
+  - If the catalog ingredient uses "kg" and the bill bills in "pcs" of a named pack weight (2KGS, 500GMS, 100GMS, 50GMS), convert "quantity" to total kg (billed_quantity * pack_kg) and set "unit" = "kg", and "rate" = total_cost / quantity (per kg), while keeping total_cost = billed_quantity * billed_rate_incl_tax!
+  - If the catalog ingredient uses "bottle", "tin", "bag", or "pieces" (e.g., Tomato Sauce 12 pcs, Chilli Sauce 24 pcs, Hing 40 pcs, Freedom Oil 130 TINS), keep quantity = billed_quantity (12, 24, 40, 130), unit = catalog unit (bottle, tin, pieces), and rate = billed_rate_incl_tax.
 
-Real examples from this invoice:
-- "TURMERIC": Quantity = 15 kgs, Rate (Incl. of Tax) = 200.00, pre-tax Rate = 190.48, pre-tax Amount = 2857.20.
-  -> You MUST set: rate = 200.00, total_cost = 3000.00 (15 * 200.00)
-- "AASHIRVAD 10KGS": Quantity = 40 pcs, Rate (Incl. of Tax) = 560.00, pre-tax Rate = 533.33.
-  -> You MUST set: rate = 560.00, total_cost = 22400.00 (40 * 560.00)
-- "FREEDOM OIL 15LTS": Quantity = 90 TINS, Rate (Incl. of Tax) = 2545.00, pre-tax Rate = 2423.81.
-  -> You MUST set: quantity = 90, unit = "tin", rate = 2545.00, total_cost = 229050.00 (90 * 2545.00)
-- "MEAL MAKER 5": Quantity = 40 kgs, Rate (Incl. of Tax) = 88.00.
-  -> You MUST set: rate = 88.00, total_cost = 3520.00 (40 * 88.00)
+Real examples from wholesale invoices:
+- "TURMERIC": Quantity = 10 kgs, Rate (Incl. of Tax) = 220.00 per kgs
+  -> billed_quantity = 10, billed_unit = "kgs", billed_rate_incl_tax = 220.00, quantity = 10, unit = "kg", rate = 220.00, total_cost = 2200.00
+- "ATTA 2KGS": Quantity = 250 pcs, Rate (Incl. of Tax) = 95.00 per pcs
+  -> billed_quantity = 250, billed_unit = "pcs", billed_rate_incl_tax = 95.00, quantity = 500 (250 * 2 kg), unit = "kg", total_cost = 23750.00 (250 * 95), rate = 47.50
+- "DHANIYA POWDER 500GMS": Quantity = 30 pcs, Rate (Incl. of Tax) = 105.00 per pcs
+  -> billed_quantity = 30, billed_unit = "pcs", billed_rate_incl_tax = 105.00, quantity = 15 (30 * 0.5 kg), unit = "kg", total_cost = 3150.00 (30 * 105), rate = 210.00
+- "KASHMIRCHILLI 100GMS": Quantity = 100 pcs, Rate (Incl. of Tax) = 126.00 per pcs
+  -> billed_quantity = 100, billed_unit = "pcs", billed_rate_incl_tax = 126.00, quantity = 10 (100 * 0.1 kg), unit = "kg", total_cost = 12600.00 (100 * 126), rate = 1260.00
+- "FREEDOM OIL 15LTS": Quantity = 130 TINS, Rate (Incl. of Tax) = 2595.00 per TINS
+  -> billed_quantity = 130, billed_unit = "TINS", billed_rate_incl_tax = 2595.00, quantity = 130, unit = "tin", rate = 2595.00, total_cost = 337350.00
+- "TOMATO SAUCE": Quantity = 12 pcs, Rate (Incl. of Tax) = 85.00 per pcs
+  -> billed_quantity = 12, billed_unit = "pcs", billed_rate_incl_tax = 85.00, quantity = 12, unit = "bottle", rate = 85.00, total_cost = 1020.00
 
 CRITICAL MANDATORY RULE — MULTI-PAGE & CONTINUATION INVOICES:
 This image may be Page 1, Page 2, or a continuation sheet of a multi-page invoice.
@@ -139,6 +147,9 @@ Instructions:
     {
       "raw_name": string,
       "matched_ingredient_id": string | null,
+      "billed_quantity": number | null,
+      "billed_unit": string | null,
+      "billed_rate_incl_tax": number | null,
       "quantity": number,
       "unit": string,
       "rate": number | null,
@@ -187,7 +198,43 @@ Instructions:
       }
     }
 
-    const qty = parseQuantity(item.quantity) ?? 0;
+    let qty = parseQuantity(item.quantity) ?? 0;
+    const billedQty = parseQuantity(item.billed_quantity);
+    const billedUnit = String(item.billed_unit || '').trim();
+    const billedRateRaw = parseFloat(item.billed_rate_incl_tax);
+    const billedRate = Number.isFinite(billedRateRaw) && billedRateRaw > 0 ? billedRateRaw : null;
+
+    let resolvedUnit = item.unit || 'kg';
+    if (matchedIng) {
+      resolvedUnit = resolveBestUnit(item.unit, matchedIng);
+      // Guard against AI coercing kg/litre invoice weights onto bag/tin/bottle catalog units without a weight conversion
+      if (/^(kgs?|kilograms?)$/i.test(billedUnit) && toBaseQuantity(qty, 'kg', matchedIng) == null) {
+        resolvedUnit = 'kg';
+      } else if (/^(l|lt|ltr|litres?|liters?)$/i.test(billedUnit) && toBaseQuantity(qty, 'litre', matchedIng) == null) {
+        resolvedUnit = 'litre';
+      }
+    }
+
+    // If invoice billed in packets (pcs) of a named pack weight (e.g. 2KGS, 500GMS, 100GMS, 50GMS)
+    // and catalog tracks kg, convert pack count -> total kg if AI left qty in pack count.
+    if (
+      matchedIng &&
+      billedQty != null &&
+      billedQty > 0 &&
+      /^(pcs?|pieces?|pkt|pkts?|pack|packs?|packet|packets?)$/i.test(billedUnit) &&
+      /^kgs?$/i.test(resolvedUnit.trim()) &&
+      Math.abs(qty - billedQty) < 0.0001
+    ) {
+      const m = rawName.match(/\b(\d+(?:\.\d+)?)\s*(kgs?|g|gms?|grams?)\b/i);
+      if (m) {
+        const val = parseFloat(m[1]);
+        const packKg = /^k/i.test(m[2]) ? val : val / 1000;
+        if (Number.isFinite(packKg) && packKg > 0 && packKg !== 1) {
+          qty = Math.round(billedQty * packKg * 1000) / 1000;
+        }
+      }
+    }
+
     const rateNum =
       typeof item.rate === 'number' && item.rate > 0
         ? item.rate
@@ -195,20 +242,19 @@ Instructions:
         ? parseFloat(item.rate)
         : null;
 
-    // Always calculate total_cost using rate inclusive of tax * quantity
+    // Preserve invoice billing cost (billed_quantity * billed_rate_incl_tax) when pack sizes differ from base unit
     let cost = 0;
-    if (rateNum && rateNum > 0) {
+    if (billedQty && billedQty > 0 && billedRate) {
+      cost = Math.round(billedQty * billedRate * 100) / 100;
+    } else if (rateNum && rateNum > 0) {
       cost = Math.round(qty * rateNum * 100) / 100;
     } else if (item.total_cost && parseFloat(item.total_cost) > 0) {
       cost = parseFloat(item.total_cost);
     }
     const finalRate =
-      rateNum || (cost > 0 && qty > 0 ? Math.round((cost / qty) * 100) / 100 : null);
-
-    let resolvedUnit = item.unit || 'kg';
-    if (matchedIng) {
-      resolvedUnit = resolveBestUnit(item.unit, matchedIng);
-    }
+      cost > 0 && qty > 0
+        ? Math.round((cost / qty) * 100) / 100
+        : rateNum;
 
     extractedItems.push({
       id: `ext-${Date.now()}-${pageNumber}-${i}-${Math.random().toString(36).substring(2, 6)}`,
