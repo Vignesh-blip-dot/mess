@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Printer, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
@@ -24,6 +24,7 @@ export function DailyUsageView() {
     hasStockEditAccess,
     updateDailyUsageBatch,
     saveDailyRemarks,
+    setUnsavedDraft,
     showToast,
   } = useApp();
   const [date, setDate] = useState(localDate());
@@ -75,6 +76,11 @@ export function DailyUsageView() {
   const hasQuantityEdits = evaluation.hasQuantityChanges || hasError;
   const hasRemarkEdits = editedRemarks !== null && editedRemarks !== savedRemarks;
   const hasUnsavedChanges = hasQuantityEdits || hasRemarkEdits || Boolean(correctionReason.trim());
+
+  useEffect(() => {
+    setUnsavedDraft('daily-usage', hasUnsavedChanges ? 'Daily Stock Usage' : null);
+    return () => setUnsavedDraft('daily-usage', null);
+  }, [hasUnsavedChanges, setUnsavedDraft]);
   const displayedCost =
     hasStockEditAccess && evaluation.hasQuantityChanges ? evaluation.totalCost : summary.cost;
   const displayedCount = hasStockEditAccess

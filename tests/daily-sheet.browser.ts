@@ -78,16 +78,9 @@ await context.addInitScript(
     localStorage.setItem('mess_custom_supabase_url', 'https://sheet-test.invalid');
     localStorage.setItem('mess_custom_supabase_key', 'fixture-key');
     localStorage.setItem('mess_gemini_api_key', 'fixture-ocr-key');
-    localStorage.setItem(
-      'mess_ingredients',
-      JSON.stringify(ingredients.map((i: any) => ({ ...i, ingredient_id: i.id }))),
-    );
-    localStorage.setItem('mess_transactions', '[]');
-    localStorage.setItem('mess_summaries', '{}');
-    localStorage.setItem('mess_daily_remarks', '{}');
-    localStorage.setItem('mess_audit_logs', '[]');
-    localStorage.setItem('mess_all_profiles', JSON.stringify([profile]));
-    localStorage.setItem('mess_assignments', '[]');
+    // Seed stale legacy cache keys to verify startup scrubbing deletes them
+    localStorage.setItem('mess_ingredients', JSON.stringify(ingredients));
+    localStorage.setItem('mess_transactions', '[{"stale":true}]');
   },
   { profile, ingredients },
 );
@@ -335,6 +328,12 @@ try {
   assert.equal(await page.getByText('Adjustment Requests', { exact: true }).count(), 0);
   await page.locator('#nav-btn-log-usage').click();
   await page.getByRole('heading', { name: 'Log Meal Usage', exact: true }).waitFor();
+  await page.locator('[aria-label="Ragi Flour kg"]:not([disabled])').waitFor();
+  const leakedStorage = await page.evaluate(() => ({
+    ing: localStorage.getItem('mess_ingredients'),
+    txns: localStorage.getItem('mess_transactions'),
+  }));
+  assert.deepEqual(leakedStorage, { ing: null, txns: null });
   assert.equal(await page.locator('.sheet-table tbody tr').count(), 24);
   assert.equal(await page.locator('.sheet-name').filter({hasText:'(Saffron)'}).count(),0);
   assert.equal(await page.locator('.sheet-name').filter({hasText:'(Ragi Flour)'}).count(),1);

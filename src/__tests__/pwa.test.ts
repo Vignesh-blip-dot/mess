@@ -71,4 +71,18 @@ describe('PWA install prompt & service worker config', () => {
     expect(viteConfig).toContain('generativelanguage');
     expect(viteConfig).toContain("handler: 'NetworkOnly'");
   });
+
+  it('never writes operational stock, transactions, or audit logs to localStorage in AppContext', () => {
+    const appCtx = readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
+    expect(appCtx).not.toMatch(/localStorage\.(get|set)Item\(\s*['"]mess_(ingredients|transactions|summaries|daily_remarks|audit_logs|assignments|all_profiles)['"]/);
+    expect(appCtx).toContain('clearSessionOnSignOut');
+    expect(appCtx).toContain('clearLedgerBrowserStorage');
+  });
+
+  it('blocks one-tap reload in PwaManager whenever unsaved drafts exist', () => {
+    const pwaMgr = readFileSync(new URL('../components/PwaManager.tsx', import.meta.url), 'utf8');
+    expect(pwaMgr).toContain('if (hasUnsavedDrafts)');
+    expect(pwaMgr).toContain('setConfirmingDiscard(true)');
+    expect(pwaMgr).toContain('pwa-confirm-discard-reload-btn');
+  });
 });

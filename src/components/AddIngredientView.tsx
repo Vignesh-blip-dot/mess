@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Plus, PackagePlus, ArrowLeft, Scale, Trash2, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -6,7 +6,7 @@ import { UnitConversion } from '../types';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
 
 export function AddIngredientView() {
-  const { addIngredient, showToast, navigateTo } = useApp();
+  const { addIngredient, setUnsavedDraft, showToast, navigateTo } = useApp();
 
   const [name, setName] = useState('');
   const [nameTelugu, setNameTelugu] = useState('');
@@ -17,6 +17,14 @@ export function AddIngredientView() {
   const [conversions, setConversions] = useState<UnitConversion[]>([]);
   const [convName, setConvName] = useState('');
   const [convMult, setConvMult] = useState('');
+  const hasDraftInput = Boolean(
+    name.trim() || nameTelugu.trim() || conversions.length > 0 || convName.trim() || convMult.trim(),
+  );
+
+  useEffect(() => {
+    setUnsavedDraft('add-ingredient', hasDraftInput ? 'Add Ingredient' : null);
+    return () => setUnsavedDraft('add-ingredient', null);
+  }, [hasDraftInput, setUnsavedDraft]);
 
   const handleAddConv = () => {
     const tName = convName.trim();

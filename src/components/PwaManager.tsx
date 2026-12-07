@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RefreshCw, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, Download, RefreshCw, WifiOff, X } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useApp } from '../context/AppContext';
 import {
@@ -82,16 +82,17 @@ export function PwaOfflineNotice({ isOnline }: { isOnline: boolean }) {
     >
       <WifiOff size={14} className="text-[#f5b971] shrink-0" />
       <span>
-        You are offline — showing cached register data. Keep changes open and save after reconnecting.
+        You are offline — live database sync is paused. Reconnect before saving or loading entries.
       </span>
     </div>
   );
 }
 
 export function PwaManager({ showOfflineBanner = true }: { showOfflineBanner?: boolean }) {
-  const { profile, showToast } = useApp();
+  const { profile, unsavedDraftLabels, showToast } = useApp();
   const isOnline = useOnlineStatus();
   const { canInstall, triggerInstall } = usePwaInstall();
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -102,11 +103,43 @@ export function PwaManager({ showOfflineBanner = true }: { showOfflineBanner?: b
     },
   });
 
+  useEffect(() => {
+    const onPrompt = () => setNeedRefresh(true);
+    window.addEventListener('mess:pwa-need-refresh', onPrompt);
+    return () => window.removeEventListener('mess:pwa-need-refresh', onPrompt);
+  }, [setNeedRefresh]);
+
+  const hasUnsavedDrafts = unsavedDraftLabels.length > 0;
+
+  useEffect(() => {
+    if (!hasUnsavedDrafts && confirmingDiscard) {
+      setConfirmingDiscard(false);
+    }
+  }, [hasUnsavedDrafts, confirmingDiscard]);
+
   const handleInstall = async () => {
     const outcome = await triggerInstall();
     if (outcome === 'accepted') {
       showToast('Mess Register installed on your device.');
     }
+  };
+
+  const handleReloadClick = () => {
+    if (hasUnsavedDrafts) {
+      setConfirmingDiscard(true);
+      return;
+    }
+    void updateServiceWorker(true);
+  };
+
+  const handleConfirmDiscardReload = () => {
+    setConfirmingDiscard(false);
+    void updateServiceWorker(true);
+  };
+
+  const dismissUpdateBanner = () => {
+    setConfirmingDiscard(false);
+    setNeedRefresh(false);
   };
 
   return (
@@ -117,38 +150,81 @@ export function PwaManager({ showOfflineBanner = true }: { showOfflineBanner?: b
         <div
           id="pwa-update-banner"
           role="status"
-          className="no-print fixed top-3 right-3 sm:top-4 sm:right-4 z-50 max-w-sm bg-white border border-[#cde0d6] border-l-4 border-l-[#163e2c] rounded-xl shadow-xl p-3.5 flex items-start gap-3"
+          className={`no-print fixed top-3 right-3 sm:top-4 sm:right-4 z-50 max-w-sm bg-white border rounded-xl shadow-xl p-3.5 flex items-start gap-3 ${
+            hasUnsavedDrafts
+              ? 'border-[#e5c27b] border-l-4 border-l-[#b45309]'
+              : 'border-[#cde0d6] border-l-4 border-l-[#163e2c]'
+          }`}
         >
-          <div className="p-1.5 rounded-lg bg-[#e7f1ec] text-[#163e2c] shrink-0 mt-0.5">
-            <RefreshCw size={15} />
+          <div
+            className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+              hasUnsavedDrafts ? 'bg-[#fef3c7] text-[#b45309]' : 'bg-[#e7f1ec] text-[#163e2c]'
+            }`}
+          >
+            {hasUnsavedDrafts ? <AlertTriangle size={15} /> : <RefreshCw size={15} />}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-bold text-[#111815]">App Update Ready</p>
-            <p className="text-[11px] text-[#55605b] mt-0.5 leading-snug">
-              Reload when you finish any unsaved sheet entries to apply the latest version.
+            <p className="text-xs font-bold text-[#111815]">
+              {confirmingDiscard && hasUnsavedDrafts
+                ? 'Unsaved Edits Will Be Lost'
+                : 'App Update Ready'}
             </p>
-            <div className="flex items-center gap-2 mt-2.5">
-              <button
-                type="button"
-                id="pwa-reload-btn"
-                onClick={() => void updateServiceWorker(true)}
-                className="px-2.5 py-1 rounded-md bg-[#163e2c] text-white text-[11px] font-semibold hover:bg-[#0f2c1f] transition-colors cursor-pointer"
-              >
-                Reload &amp; Update
-              </button>
-              <button
-                type="button"
-                onClick={() => setNeedRefresh(false)}
-                className="px-2 py-1 rounded-md text-[11px] font-medium text-[#55605b] hover:bg-[#f2f5f3] transition-colors cursor-pointer"
-              >
-                Later
-              </button>
+            <p className="text-[11px] text-[#55605b] mt-0.5 leading-snug">
+              {confirmingDiscard && hasUnsavedDrafts
+                ? `You have unsaved entries in ${unsavedDraftLabels.join(', ')}. Save or reset first, or discard them to update now.`
+                : hasUnsavedDrafts
+                  ? `Unsaved entries in ${unsavedDraftLabels.join(', ')} — save or reset before reloading.`
+                  : 'A newer version of Mess Register is ready. Reload to apply the update.'}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 mt-2.5">
+              {confirmingDiscard && hasUnsavedDrafts ? (
+                <>
+                  <button
+                    type="button"
+                    id="pwa-keep-editing-btn"
+                    onClick={dismissUpdateBanner}
+                    className="px-2.5 py-1 rounded-md bg-[#163e2c] text-white text-[11px] font-semibold hover:bg-[#0f2c1f] transition-colors cursor-pointer"
+                  >
+                    Keep Editing
+                  </button>
+                  <button
+                    type="button"
+                    id="pwa-confirm-discard-reload-btn"
+                    onClick={handleConfirmDiscardReload}
+                    className="px-2.5 py-1 rounded-md bg-[#942426] text-white text-[11px] font-semibold hover:bg-[#7d1e20] transition-colors cursor-pointer"
+                  >
+                    Discard &amp; Update
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    id="pwa-reload-btn"
+                    onClick={handleReloadClick}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      hasUnsavedDrafts
+                        ? 'bg-[#fef3c7] text-[#92400e] border border-[#e5c27b] hover:bg-[#fde68a]'
+                        : 'bg-[#163e2c] text-white hover:bg-[#0f2c1f]'
+                    }`}
+                  >
+                    Reload &amp; Update
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissUpdateBanner}
+                    className="px-2 py-1 rounded-md text-[11px] font-medium text-[#55605b] hover:bg-[#f2f5f3] transition-colors cursor-pointer"
+                  >
+                    Later
+                  </button>
+                </>
+              )}
             </div>
           </div>
           <button
             type="button"
             aria-label="Dismiss update notification"
-            onClick={() => setNeedRefresh(false)}
+            onClick={dismissUpdateBanner}
             className="text-[#55605b] hover:text-[#111815] p-0.5 cursor-pointer"
           >
             <X size={14} />

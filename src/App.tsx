@@ -81,7 +81,7 @@ function MainAppShell() {
         ) : !isSupabaseLive ? (
           <div className="no-print bg-[#fff9e6] border-b border-[#e5d5b0] px-4 py-2 text-center text-xs text-[#8a631e] font-medium flex items-center justify-center gap-2">
             <span className="inline-block w-2 h-2 rounded-full bg-[#d97706] animate-pulse"></span>
-            <span>Connection not confirmed — showing cached data. New entries require a successful database save.</span>
+            <span>Connecting to database — live sync not confirmed yet. Wait before saving changes.</span>
           </div>
         ) : null}
 

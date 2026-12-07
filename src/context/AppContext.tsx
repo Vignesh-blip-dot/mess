@@ -24,13 +24,9 @@ import {
   resetSupabaseCredentials,
 } from '../lib/supabase';
 import {
-  INITIAL_PROFILES,
-  INITIAL_INGREDIENTS,
-  getInitialTransactions,
-  getInitialSummaries,
-  INITIAL_ASSIGNMENTS,
-  INITIAL_AUDIT_LOGS,
-} from '../lib/initialData';
+  clearLedgerBrowserStorage,
+  clearSessionOnSignOut,
+} from '../lib/browserStorage';
 
 interface ToastState {
   message: string;
@@ -145,6 +141,8 @@ interface AppContextType {
   setDatabaseModalOpen: (open: boolean) => void;
   activeSupabaseUrl: string;
   credentialSource: string;
+  unsavedDraftLabels: string[];
+  setUnsavedDraft: (sourceKey: string, label: string | null) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -165,44 +163,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return (saved as CoordinatorAccessLevel) || 'none';
   });
 
-  const [ingredients, setIngredients] = useState<Ingredient[]>(() => {
-    const saved = localStorage.getItem('mess_ingredients');
-    return saved ? JSON.parse(saved) : INITIAL_INGREDIENTS;
-  });
+  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
 
-  const [transactions, setTransactions] = useState<StockTransaction[]>(() => {
-    const saved = localStorage.getItem('mess_transactions');
-    return saved ? JSON.parse(saved) : getInitialTransactions();
-  });
+  const [transactions, setTransactions] = useState<StockTransaction[]>([]);
 
-  const [dailySummaries, setDailySummaries] = useState<Record<string, DailyExpenditureSummary>>(() => {
-    const saved = localStorage.getItem('mess_summaries');
-    return saved ? JSON.parse(saved) : getInitialSummaries();
-  });
+  const [dailySummaries, setDailySummaries] = useState<Record<string, DailyExpenditureSummary>>({});
 
-  const [dailySheetRemarks, setDailySheetRemarks] = useState<Record<string, string>>(() => {
-    try {
-      const saved = localStorage.getItem('mess_daily_remarks');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [dailySheetRemarks, setDailySheetRemarks] = useState<Record<string, string>>({});
 
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => {
-    const saved = localStorage.getItem('mess_audit_logs');
-    return saved ? JSON.parse(saved) : INITIAL_AUDIT_LOGS;
-  });
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
-  const [assignments, setAssignments] = useState<CoordinatorAssignment[]>(() => {
-    const saved = localStorage.getItem('mess_assignments');
-    return saved ? JSON.parse(saved) : INITIAL_ASSIGNMENTS;
-  });
+  const [assignments, setAssignments] = useState<CoordinatorAssignment[]>([]);
 
-  const [allProfiles, setAllProfiles] = useState<UserProfile[]>(() => {
-    const saved = localStorage.getItem('mess_all_profiles');
-    return saved ? JSON.parse(saved) : INITIAL_PROFILES;
-  });
+  const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
+
+  const [unsavedDrafts, setUnsavedDrafts] = useState<Record<string, string>>({});
+
+  const setUnsavedDraft = useCallback((sourceKey: string, label: string | null) => {
+    setUnsavedDrafts((prev) => {
+      if (label) {
+        if (prev[sourceKey] === label) return prev;
+        return { ...prev, [sourceKey]: label };
+      }
+      if (!(sourceKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[sourceKey];
+      return next;
+    });
+  }, []);
+
+  const unsavedDraftLabels = useMemo(() => Object.values(unsavedDrafts), [unsavedDrafts]);
 
   const [currentPage, setCurrentPage] = useState<PageId>('dashboard');
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -226,55 +216,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     visible: false,
   });
 
-  const addToast = useCallback((type: 'success' | 'error' | 'info', message: string) => {
-    setToast({ message, isError: type === 'error', visible: true });
-    setTimeout(() => {
-      setToast((prev) => ({ ...prev, visible: false }));
-    }, 3800);
-  }, []);
-
-  // Local storage synchronization
-  useEffect(() => {
-    if (profile) sessionStorage.setItem('mess_profile', JSON.stringify(profile));
-    else sessionStorage.removeItem('mess_profile');
-  }, [profile]);
-
-  useEffect(() => {
-    sessionStorage.setItem('mess_access_level', accessLevel);
-  }, [accessLevel]);
-
-  useEffect(() => {
-    localStorage.setItem('mess_ingredients', JSON.stringify(ingredients));
-  }, [ingredients]);
-
-  useEffect(() => {
-    localStorage.setItem('mess_transactions', JSON.stringify(transactions));
-  }, [transactions]);
-
-  useEffect(() => {
-    localStorage.setItem('mess_summaries', JSON.stringify(dailySummaries));
-  }, [dailySummaries]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('mess_daily_remarks', JSON.stringify(dailySheetRemarks));
-    } catch {
-      /* Ignore storage quota errors for cached remarks. */
-    }
-  }, [dailySheetRemarks]);
-
-  useEffect(() => {
-    localStorage.setItem('mess_audit_logs', JSON.stringify(auditLogs));
-  }, [auditLogs]);
-
-  useEffect(() => {
-    localStorage.setItem('mess_assignments', JSON.stringify(assignments));
-  }, [assignments]);
-
-  useEffect(() => {
-    localStorage.setItem('mess_all_profiles', JSON.stringify(allProfiles));
-  }, [allProfiles]);
-
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = useCallback((message: string, isError = false) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -283,6 +224,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setToast((prev) => ({ ...prev, visible: false }));
     }, 3800);
   }, []);
+
+  const addToast = useCallback((type: 'success' | 'error' | 'info', message: string) => {
+    showToast(message, type === 'error');
+  }, [showToast]);
+
+  // Scrub any pre-existing persistent ledger caches on mount for shared-device isolation.
+  useEffect(() => {
+    clearLedgerBrowserStorage();
+  }, []);
+
+  // Warn before accidental browser refresh/navigation when forms hold unsaved drafts.
+  useEffect(() => {
+    if (unsavedDraftLabels.length === 0) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [unsavedDraftLabels.length]);
+
+  // Tab-scoped session metadata only; ledger data stays strictly in memory.
+  useEffect(() => {
+    if (profile) {
+      sessionStorage.setItem('mess_profile', JSON.stringify(profile));
+      sessionStorage.setItem('mess_access_level', accessLevel);
+    } else {
+      sessionStorage.removeItem('mess_profile');
+      sessionStorage.removeItem('mess_access_level');
+    }
+  }, [profile, accessLevel]);
 
   const hideToast = useCallback(() => {
     setToast((prev) => ({ ...prev, visible: false }));
@@ -392,13 +364,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // CORE SUPABASE DATA FETCHING
   // =========================================================================
   const refreshDataFromSupabase = useCallback(async () => {
+    const client = getSupabase();
+    let hasSession = Boolean(sessionStorage.getItem('mess_profile'));
+    if (!hasSession) {
+      try {
+        const {
+          data: { session },
+        } = await client.auth.getSession();
+        hasSession = Boolean(session?.user);
+      } catch {
+        hasSession = false;
+      }
+    }
+    if (!hasSession) {
+      setIsLoading(false);
+      return;
+    }
+
     setIsLoading(true);
     let anySuccess = false;
     let totalCount = 0;
     const creds = getActiveCredentials();
     setActiveSupabaseUrl(creds.url);
     setCredentialSource(creds.source);
-    const client = getSupabase();
 
     try {
       // 1. Fetch Ingredients table (contains name_telugu) and current stock view
@@ -731,6 +719,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Initial mount load and Supabase Auth session listener
   useEffect(() => {
     async function initialize() {
+      let hasActiveSession = Boolean(sessionStorage.getItem('mess_profile'));
       // 1. Check live session
       try {
         const {
@@ -738,6 +727,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } = await supabase.auth.getSession();
 
         if (session?.user) {
+          hasActiveSession = true;
           const { data: p } = await supabase
             .from('profiles')
             .select('*')
@@ -763,8 +753,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         console.warn('Auth session check error:', authErr);
       }
 
-      // 2. Fetch live data from Supabase
-      await refreshDataFromSupabase();
+      // 2. Fetch live data from Supabase only when signed in
+      if (hasActiveSession) {
+        await refreshDataFromSupabase();
+      }
     }
 
     initialize();
@@ -772,7 +764,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // 3. Supabase Auth state listener
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'SIGNED_OUT') {
+        clearSessionOnSignOut();
+        setProfile(null);
+        setAccessLevel('none');
+        setIngredients([]);
+        setTransactions([]);
+        setDailySummaries({});
+        setDailySheetRemarks({});
+        setAuditLogs([]);
+        setAssignments([]);
+        setAllProfiles([]);
+        setUnsavedDrafts({});
+        setIsSupabaseLive(false);
+        setCurrentPage('dashboard');
+        return;
+      }
       if (session?.user) {
         const { data: p } = await supabase
           .from('profiles')
@@ -853,20 +861,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Sign in via local offline profile (fallback when Supabase network is unreachable)
-  const loginOffline = async (email: string) => {
-    const trimmed = email.trim().toLowerCase();
-    const found = allProfiles.find((p) => p.email?.toLowerCase() === trimmed);
-    if (!found) {
-      return { success: false, error: 'No profile found for this email.' };
-    }
-    setProfile(found);
-    sessionStorage.setItem('mess_profile', JSON.stringify(found));
-    const level = await calculateAccessLevel(found.id, found.role, assignments);
-    setAccessLevel(level);
-    sessionStorage.setItem('mess_access_level', level);
-    showToast(`Signed in in Offline Local Mode as ${found.name} (${found.role}).`);
-    return { success: true };
+  // Shared devices require live authentication; offline profile login is disabled.
+  const loginOffline = async (_email: string) => {
+    return {
+      success: false,
+      error: 'Offline login is disabled on shared devices. Connect to sign in.',
+    };
   };
 
   // Sign in via Supabase Auth
@@ -1208,11 +1208,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    sessionStorage.removeItem('mess_profile');
-    sessionStorage.removeItem('mess_access_level');
+    clearSessionOnSignOut();
     setProfile(null);
     setAccessLevel('none');
-    showToast('Signed out of register.');
+    setIngredients([]);
+    setTransactions([]);
+    setDailySummaries({});
+    setDailySheetRemarks({});
+    setAuditLogs([]);
+    setAssignments([]);
+    setAllProfiles([]);
+    setUnsavedDrafts({});
+    setIsSupabaseLive(false);
+    setCurrentPage('dashboard');
+    showToast('Signed out and cleared session data.');
   };
 
   const switchDemoProfile = async (profileId: string, customAccess?: CoordinatorAccessLevel) => {
@@ -1998,6 +2007,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setDatabaseModalOpen,
         activeSupabaseUrl,
         credentialSource,
+        unsavedDraftLabels,
+        setUnsavedDraft,
       }}
     >
       {children}

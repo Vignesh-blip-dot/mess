@@ -140,31 +140,11 @@ const applySessionProfile = async (
     explicitAccessLevel ??
     (profileObj.role === 'incharge' ? 'view' : profileObj.role === 'coordinator' ? 'none' : 'n/a');
   await page.evaluate(
-    ({ profileObj, levelToSet, ingredients, txns, assignments, allProfiles, auditLogs, summariesObj, remarksObj }) => {
+    ({ profileObj, levelToSet }) => {
       sessionStorage.setItem('mess_profile', JSON.stringify(profileObj));
       sessionStorage.setItem('mess_access_level', levelToSet);
-      localStorage.setItem(
-        'mess_ingredients',
-        JSON.stringify(ingredients.map((i: any) => ({ ...i, ingredient_id: i.id }))),
-      );
-      localStorage.setItem('mess_transactions', JSON.stringify(txns));
-      localStorage.setItem('mess_assignments', JSON.stringify(assignments));
-      localStorage.setItem('mess_all_profiles', JSON.stringify(allProfiles));
-      localStorage.setItem('mess_audit_logs', JSON.stringify(auditLogs));
-      localStorage.setItem('mess_summaries', JSON.stringify(summariesObj));
-      localStorage.setItem('mess_daily_remarks', JSON.stringify(remarksObj));
     },
-    {
-      profileObj,
-      levelToSet,
-      ingredients,
-      txns,
-      assignments,
-      allProfiles,
-      auditLogs,
-      summariesObj: Object.fromEntries(summaries),
-      remarksObj: Object.fromEntries(dailyRemarks),
-    },
+    { profileObj, levelToSet },
   );
   await page.reload();
   await page.getByRole('heading', { name: 'Dashboard', exact: true, level: 2 }).waitFor();
@@ -829,8 +809,29 @@ try {
   });
   await page.locator('#pwa-install-desktop-btn').waitFor();
 
+  // 14. Draft protection during PWA updates + shared-device storage isolation on sign-out
+  await page.locator(`[data-ingredient-id="${ragi.id}"][data-part="major"]`).fill('7');
+  await page.evaluate(() => window.dispatchEvent(new Event('mess:pwa-need-refresh')));
+  await page.locator('#pwa-update-banner').waitFor();
+  assert((await page.locator('#pwa-update-banner').innerText()).includes('Daily Stock Usage'));
+  await page.locator('#pwa-reload-btn').click();
+  await page.locator('#pwa-confirm-discard-reload-btn').waitFor();
+  assert.equal(await page.locator(`[data-ingredient-id="${ragi.id}"][data-part="major"]`).inputValue(), '7');
+  await page.locator('#pwa-keep-editing-btn').click();
+  assert.equal(await page.locator('#pwa-update-banner').count(), 0);
+  assert.equal(await page.locator(`[data-ingredient-id="${ragi.id}"][data-part="major"]`).inputValue(), '7');
+  await page.getByRole('button', { name: 'Reset', exact: true }).click();
+
+  await page.locator('#signout-desktop-btn').click();
+  await page.getByRole('heading', { name: 'Sign In to Mess Ledger', exact: true }).waitFor();
+  const postSignOutKeys = await page.evaluate(() => ({
+    local: Object.keys(localStorage).filter((k) => k.startsWith('mess_') && !k.startsWith('mess_custom_') && k !== 'mess_gemini_api_key'),
+    session: Object.keys(sessionStorage),
+  }));
+  assert.deepEqual(postSignOutKeys, { local: [], session: [] });
+
   assert.deepEqual(pageErrors, []);
-  console.log('PASS: full-app E2E across all 13 screens, PWA manifest/SW/offline UX, OCR modals, editable daily usage, direct stock adjustment, role matrix, and mobile navigation; 0 page errors.');
+  console.log('PASS: full-app E2E across all 13 screens, PWA manifest/SW/offline UX, draft-safe update prompt, shared-device sign-out cleanup, OCR modals, editable daily usage, direct stock adjustment, role matrix, and mobile navigation; 0 page errors.');
 } catch (error) {
   console.error('Full-app E2E failure:', error);
   try {

@@ -1,5 +1,5 @@
 import { trackedSheetIngredients } from '../lib/dailySheet';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Save, RotateCcw, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
@@ -15,7 +15,14 @@ import {
 import type { MealType } from '../types';
 
 export function LogUsageView() {
-  const { ingredients: allIngredients, transactions, logUsageBatch, hasStockEditAccess, showToast } = useApp();
+  const {
+    ingredients: allIngredients,
+    transactions,
+    logUsageBatch,
+    setUnsavedDraft,
+    hasStockEditAccess,
+    showToast,
+  } = useApp();
   const ingredients = trackedSheetIngredients(allIngredients);
   const [date, setDate] = useState(localDate());
   const [meal, setMeal] = useState<MealType | ''>('');
@@ -54,6 +61,14 @@ export function LogUsageView() {
   const existingCount = transactions.filter(
     (t) => t.txn_type === 'usage' && t.usage_date === date && (!meal || t.meal_type === meal),
   ).length;
+  const hasDraftInput =
+    Object.values(drafts).some((d) => Boolean(d?.major?.trim() || d?.minor?.trim())) ||
+    Boolean(remarks.trim());
+
+  useEffect(() => {
+    setUnsavedDraft('log-usage', hasDraftInput ? 'Log Meal Usage' : null);
+    return () => setUnsavedDraft('log-usage', null);
+  }, [hasDraftInput, setUnsavedDraft]);
 
   const applyScan = (data: {
     usageDate?: string;

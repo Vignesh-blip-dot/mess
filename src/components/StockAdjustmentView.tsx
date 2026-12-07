@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sliders, AlertTriangle, Search, PackageMinus, PackagePlus, Scale } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -9,6 +9,7 @@ export function StockAdjustmentView() {
   const {
     ingredients,
     stockAdjustment,
+    setUnsavedDraft,
     hasStockEditAccess,
   } = useApp();
 
@@ -27,6 +28,14 @@ export function StockAdjustmentView() {
   // Submission State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const hasDraftInput = Boolean(
+    ingredientId && (amountInput.trim() || reason.trim() || remarks.trim()),
+  );
+
+  useEffect(() => {
+    setUnsavedDraft('stock-adjustment', hasDraftInput ? 'Stock Adjustment' : null);
+    return () => setUnsavedDraft('stock-adjustment', null);
+  }, [hasDraftInput, setUnsavedDraft]);
 
   const activeIngredients = ingredients.filter((i) => i.active);
   const filteredIngredients = activeIngredients.filter((i) =>

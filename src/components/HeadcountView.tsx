@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Users, UserPlus, Check, Calendar, IndianRupee } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -10,6 +10,7 @@ export function HeadcountView() {
     dailySummaries,
     setStudentHeadcount,
     setGuestHeadcount,
+    setUnsavedDraft,
     hasStockEditAccess,
   } = useApp();
 
@@ -42,6 +43,16 @@ export function HeadcountView() {
 
   const canSetStudents = profile?.role === 'admin' || profile?.role === 'incharge';
   const canSetGuests = profile?.role === 'admin' || (profile?.role === 'coordinator' && hasStockEditAccess);
+  const savedStudentStr = summary.student_count !== null ? String(summary.student_count) : '';
+  const savedGuestStr = summary.guest_count !== null ? String(summary.guest_count) : '';
+  const hasUnsavedHeadcount =
+    (canSetStudents && studentInput.trim() !== savedStudentStr) ||
+    (canSetGuests && guestInput.trim() !== savedGuestStr);
+
+  useEffect(() => {
+    setUnsavedDraft('headcount', hasUnsavedHeadcount ? 'Daily Headcount' : null);
+    return () => setUnsavedDraft('headcount', null);
+  }, [hasUnsavedHeadcount, setUnsavedDraft]);
 
   const handleSaveStudents = async () => {
     const val = studentInput.trim() === '' ? null : parseInt(studentInput, 10);

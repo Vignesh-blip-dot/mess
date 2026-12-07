@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { PlusCircle, Trash2, Plus, Sparkles, ScanText, RotateCcw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -33,6 +33,7 @@ export function LogPurchaseView() {
   const {
     ingredients: allIngredients,
     logPurchaseBatch,
+    setUnsavedDraft,
     hasStockEditAccess,
     accessLevel,
     showToast,
@@ -49,9 +50,14 @@ export function LogPurchaseView() {
   const [scanOrigin, setScanOrigin] = useState<GenieOrigin | null>(null);
   const [rows, setRows] = useState<PurchaseRow[]>([createEmptyRow()]);
 
-  const hasUnsavedInput = rows.some(
-    (r) => r.ingredientId || r.quantity.trim() || r.totalCost.trim(),
-  );
+  const hasUnsavedInput =
+    rows.some((r) => r.ingredientId || r.quantity.trim() || r.totalCost.trim()) ||
+    Boolean(vendor.trim());
+
+  useEffect(() => {
+    setUnsavedDraft('log-purchase', hasUnsavedInput ? 'Log a Purchase' : null);
+    return () => setUnsavedDraft('log-purchase', null);
+  }, [hasUnsavedInput, setUnsavedDraft]);
 
   const handleApplyScannedBill = (data: {
     vendor?: string;
