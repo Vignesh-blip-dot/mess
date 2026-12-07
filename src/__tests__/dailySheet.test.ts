@@ -6,7 +6,10 @@ import {
   matchSheetItem,
   parseQuantity,
   draftToQuantity,
+  evaluateDailyUsageEdit,
+  getEffectiveDailyRemarks,
   quantityToDraft,
+  resolveIngredientHistoricalPrice,
   scannedUsageToDrafts,
   aggregateDailyUsage,
   toBaseQuantity,
@@ -215,4 +218,155 @@ it('preserves row-aligned newlines when merging daily usage remarks', () => {
       { reason: 'Legacy comment' } as StockTransaction,
     ]),
   ).toBe('Row 1\nRow 2\nRow 3\nLegacy comment');
+});
+
+describe('historical pricing resolution and plain-text remarks', () => {
+  it('recomputes changed quantities using recorded ₹40/kg rate instead of current ₹60/kg and leaves unchanged items untouched', () => {
+    const ragi = { ...ingredient('Ragi Flour', 'ragi-1'), current_stock: 10, current_price: 60 };
+    const dal = { ...ingredient('Toor Dal', 'dal-1'), current_stock: 20, current_price: 150 };
+    const date = '2026-12-01';
+    const dayTxns: StockTransaction[] = [
+      {
+        id: 't-ragi',
+        ingredient_id: ragi.ingredient_id,
+        txn_type: 'usage',
+        quantity: -5,
+        unit_price: 40,
+        total_cost: 200,
+        usage_date: date,
+        created_at: '2026-12-01T10:00:00Z',
+        created_by: 'u1',
+      },
+      {
+        id: 't-dal',
+        ingredient_id: dal.ingredient_id,
+        txn_type: 'usage',
+        quantity: -2,
+        unit_price: 100,
+        total_cost: 200,
+        usage_date: date,
+        created_at: '2026-12-01T10:00:00Z',
+        created_by: 'u1',
+      },
+    ];
+    const laterPurchase: StockTransaction = {
+      id: 'p-ragi',
+      ingredient_id: ragi.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 10,
+      total_cost: 600,
+      usage_date: '2026-12-03',
+      created_at: '2026-12-03T10:00:00Z',
+      created_by: 'u1',
+    };
+
+    const preview = evaluateDailyUsageEdit(
+      [ragi, dal],
+      {
+        [ragi.ingredient_id]: { major: '3', minor: '000' },
+        [dal.ingredient_id]: { major: '2', minor: '000' },
+      },
+      { [ragi.ingredient_id]: 5, [dal.ingredient_id]: 2 },
+      dayTxns,
+      [...dayTxns, laterPurchase],
+      date,
+    );
+
+    expect(preview.errors).toEqual({});
+    expect(preview.flaggedItems).toEqual([]);
+    expect(preview.hasQuantityChanges).toBe(true);
+    // Ragi drops ₹200 -> ₹120 (NOT ₹180) and unchanged Dal remains at its recorded ₹200 (NOT ₹300)
+    expect(preview.totalCost).toBe(320);
+
+    // Clearing grams on a 0.3 kg entry leaves major='0', minor='' and cleanly clears the item without error
+    const clearedZeroPreview = evaluateDailyUsageEdit(
+      [ragi],
+      { [ragi.ingredient_id]: { major: '0', minor: '' } },
+      { [ragi.ingredient_id]: 0.3 },
+      [dayTxns[0]],
+      [dayTxns[0], laterPurchase],
+      date,
+    );
+    expect(clearedZeroPreview.errors).toEqual({});
+    expect(clearedZeroPreview.hasQuantityChanges).toBe(true);
+    expect(clearedZeroPreview.items).toEqual([]);
+    expect(clearedZeroPreview.totalCost).toBe(0);
+
+    const singleRagiPreview = evaluateDailyUsageEdit(
+      [ragi],
+      { [ragi.ingredient_id]: { major: '3', minor: '000' } },
+      { [ragi.ingredient_id]: 5 },
+      [dayTxns[0]],
+      [dayTxns[0], laterPurchase],
+      date,
+    );
+    expect(singleRagiPreview.totalCost).toBe(120);
+  });
+
+  it('flags conflicting multiple historical rates or post-purchase new additions for review', () => {
+    const ragi = { ...ingredient('Ragi Flour', 'ragi-1'), current_stock: 10, current_price: 60 };
+    const sugar = { ...ingredient('Sugar', 'sugar-1'), current_stock: 10, current_price: 75 };
+    const date = '2026-12-01';
+    const conflictingTxns: StockTransaction[] = [
+      {
+        id: 't1',
+        ingredient_id: ragi.ingredient_id,
+        txn_type: 'usage',
+        quantity: -2,
+        total_cost: 80,
+        usage_date: date,
+        created_at: '2026-12-01T09:00:00Z',
+        created_by: 'u1',
+      },
+      {
+        id: 't2',
+        ingredient_id: ragi.ingredient_id,
+        txn_type: 'usage',
+        quantity: -3,
+        total_cost: 180,
+        usage_date: date,
+        created_at: '2026-12-01T14:00:00Z',
+        created_by: 'u1',
+      },
+    ];
+    const laterSugarPurchase: StockTransaction = {
+      id: 'p-sugar',
+      ingredient_id: sugar.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 5,
+      total_cost: 375,
+      usage_date: '2026-12-05',
+      created_at: '2026-12-05T10:00:00Z',
+      created_by: 'u1',
+    };
+
+    const ragiCheck = resolveIngredientHistoricalPrice(ragi, date, conflictingTxns, conflictingTxns);
+    expect(ragiCheck.status).toBe('flagged');
+    expect(ragiCheck.rate).toBeNull();
+    expect(ragiCheck.reason).toMatch(/Multiple original rates/i);
+
+    const evalFlagged = evaluateDailyUsageEdit(
+      [ragi, sugar],
+      {
+        [ragi.ingredient_id]: { major: '4', minor: '000' },
+        [sugar.ingredient_id]: { major: '1', minor: '000' },
+      },
+      { [ragi.ingredient_id]: 5 },
+      conflictingTxns,
+      [...conflictingTxns, laterSugarPurchase],
+      date,
+    );
+    expect(evalFlagged.flaggedItems).toHaveLength(2);
+    expect(evalFlagged.errors[ragi.ingredient_id]).toMatch(/Flagged for review/i);
+    expect(evalFlagged.errors[sugar.ingredient_id]).toMatch(/Flagged for review/i);
+  });
+
+  it('keeps legacy notes readable while allowing plain-text remarks overrides and clearing', () => {
+    const legacyEntry = [{ reason: 'Older ledger note' } as StockTransaction];
+    expect(getEffectiveDailyRemarks('2026-12-01', legacyEntry, {})).toBe('Older ledger note');
+    expect(
+      getEffectiveDailyRemarks('2026-12-01', legacyEntry, { '2026-12-01': 'Ragi - 3' }),
+    ).toBe('Ragi - 3');
+    expect(getEffectiveDailyRemarks('2026-12-01', legacyEntry, { '2026-12-01': '' })).toBe('');
+  });
 });

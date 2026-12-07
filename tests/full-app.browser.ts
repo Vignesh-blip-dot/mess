@@ -13,9 +13,10 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROMIUM_PATH || undefined,
-  args: process.env.CHROMIUM_PATH
-    ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--single-process', '--no-zygote']
-    : undefined,
+  args:
+    process.env.CHROMIUM_PATH && process.platform !== 'win32'
+      ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--single-process', '--no-zygote']
+      : undefined,
 });
 
 const today = localDate();
@@ -80,6 +81,8 @@ melon.name_telugu = null as any;
 let txns: any[] = [];
 const auditLogs: any[] = [];
 const summaries = new Map<string, any>();
+const dailyRemarks = new Map<string, string>();
+const batchReceipts = new Map<string, any>();
 let geminiMode: 'bill' | 'usage' = 'bill';
 let failNextBatch = false;
 const rpcCalls: any[] = [];
@@ -137,7 +140,7 @@ const applySessionProfile = async (
     explicitAccessLevel ??
     (profileObj.role === 'incharge' ? 'view' : profileObj.role === 'coordinator' ? 'none' : 'n/a');
   await page.evaluate(
-    ({ profileObj, levelToSet, ingredients, txns, assignments, allProfiles, auditLogs }) => {
+    ({ profileObj, levelToSet, ingredients, txns, assignments, allProfiles, auditLogs, summariesObj, remarksObj }) => {
       sessionStorage.setItem('mess_profile', JSON.stringify(profileObj));
       sessionStorage.setItem('mess_access_level', levelToSet);
       localStorage.setItem(
@@ -148,9 +151,20 @@ const applySessionProfile = async (
       localStorage.setItem('mess_assignments', JSON.stringify(assignments));
       localStorage.setItem('mess_all_profiles', JSON.stringify(allProfiles));
       localStorage.setItem('mess_audit_logs', JSON.stringify(auditLogs));
-      localStorage.setItem('mess_summaries', '{}');
+      localStorage.setItem('mess_summaries', JSON.stringify(summariesObj));
+      localStorage.setItem('mess_daily_remarks', JSON.stringify(remarksObj));
     },
-    { profileObj, levelToSet, ingredients, txns, assignments, allProfiles, auditLogs },
+    {
+      profileObj,
+      levelToSet,
+      ingredients,
+      txns,
+      assignments,
+      allProfiles,
+      auditLogs,
+      summariesObj: Object.fromEntries(summaries),
+      remarksObj: Object.fromEntries(dailyRemarks),
+    },
   );
   await page.reload();
   await page.getByRole('heading', { name: 'Dashboard', exact: true, level: 2 }).waitFor();
@@ -206,6 +220,7 @@ await context.route('**/*', async (route) => {
           ingredient_id: ing.id,
           txn_type: payload.p_kind,
           quantity: delta,
+          unit_price: payload.p_kind === 'usage' ? ing.current_price : null,
           total_cost:
             payload.p_kind === 'usage' ? round2(item.quantity * ing.current_price) : item.total_cost,
           usage_date: payload.p_usage_date,
@@ -231,6 +246,9 @@ await context.route('**/*', async (route) => {
         return row;
       });
       txns = [...saved, ...txns];
+      if (payload.p_kind === 'usage' && payload.p_remarks?.trim()) {
+        dailyRemarks.set(payload.p_usage_date, payload.p_remarks.replace(/\n+$/, ''));
+      }
       syncDailyExp(payload.p_usage_date);
       return json({
         ingredients: payload.p_items.map((item: any) => ingredients.find((i) => i.id === item.ingredient_id)!),
@@ -241,65 +259,111 @@ await context.route('**/*', async (route) => {
     if (endpoint === 'update_daily_usage') {
       const payload = route.request().postDataJSON();
       rpcCalls.push({ rpc: 'update_daily_usage', ...payload });
+      if (failNextBatch) {
+        failNextBatch = false;
+        return json({ message: 'Simulated transient error', code: 'P0001' }, 400);
+      }
+      if (payload.p_batch_id && batchReceipts.has(payload.p_batch_id)) {
+        return json(batchReceipts.get(payload.p_batch_id));
+      }
       const meal = payload.p_meal_type || null;
-      const removed = txns.filter(
+      const targetTxns = txns.filter(
         (t) => t.txn_type === 'usage' && t.usage_date === payload.p_usage_date && (!meal || t.meal_type === meal),
       );
-      const affected = new Set<string>(removed.map((r) => r.ingredient_id));
-      for (const r of removed) {
-        const ing = ingredients.find((i) => i.id === r.ingredient_id);
-        if (ing) ing.current_stock = round3(ing.current_stock + -r.quantity);
+      const oldByIng = new Map<string, any[]>();
+      for (const t of targetTxns) {
+        const list = oldByIng.get(t.ingredient_id) || [];
+        list.push(t);
+        oldByIng.set(t.ingredient_id, list);
+      }
+      const newByIng = new Map<string, number>();
+      for (const item of payload.p_items) {
+        newByIng.set(item.ingredient_id, round3((newByIng.get(item.ingredient_id) || 0) + item.quantity));
+      }
+      const allIngIds = new Set([...oldByIng.keys(), ...newByIng.keys()]);
+      const affected = new Set<string>();
+      const deletedIds: string[] = [];
+      const created: any[] = [];
+      for (const ingId of allIngIds) {
+        const oldRows = oldByIng.get(ingId) || [];
+        const oldQty = round3(oldRows.reduce((s, r) => s + -r.quantity, 0));
+        const newQty = round3(newByIng.get(ingId) || 0);
+        if (oldQty === newQty) continue;
+        const ing = ingredients.find((i) => i.id === ingId)!;
+        const rate =
+          oldQty > 0
+            ? Number(oldRows[0].unit_price ?? Number(oldRows[0].total_cost) / Math.abs(oldRows[0].quantity))
+            : ing.current_price;
+        affected.add(ing.id);
+        ing.current_stock = round3(ing.current_stock + oldQty - newQty);
+        for (const r of oldRows) deletedIds.push(r.id);
+        if (newQty > 0) {
+          const row = {
+            id: crypto.randomUUID(),
+            ingredient_id: ing.id,
+            txn_type: 'usage',
+            quantity: -newQty,
+            unit_price: rate,
+            total_cost: round2(newQty * rate),
+            usage_date: payload.p_usage_date,
+            meal_type: meal,
+            reason: payload.p_remarks || null,
+            created_at: new Date().toISOString(),
+            created_by: activeProfile.id,
+            profiles: { name: activeProfile.name },
+            ingredients: { name: ing.name, name_telugu: ing.name_telugu, category: ing.category, unit: ing.unit },
+          };
+          created.push(row);
+        }
+      }
+      if (!dailyRemarks.has(payload.p_usage_date)) {
+        const legacyNote = [...new Set(targetTxns.map((t) => t.reason).filter(Boolean))].join('\n');
+        if (legacyNote) dailyRemarks.set(payload.p_usage_date, legacyNote);
+      }
+      if (deletedIds.length || created.length) {
         auditLogs.unshift({
           id: crypto.randomUUID(),
           created_at: new Date().toISOString(),
           user_id: activeProfile.id,
           user_name: activeProfile.name,
-          action: 'delete',
+          action: 'EDIT_USAGE',
           entity_name: 'stock_transactions',
-          before_value: r,
-          reason: r.reason,
+          reason: payload.p_reason || `Corrected daily usage for ${payload.p_usage_date}`,
           highlight_reason: null,
         });
       }
-      txns = txns.filter((t) => !removed.includes(t));
-      const created = payload.p_items.map((item: any) => {
-        const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
-        affected.add(ing.id);
-        ing.current_stock = round3(ing.current_stock - item.quantity);
-        const row = {
-          id: crypto.randomUUID(),
-          ingredient_id: ing.id,
-          txn_type: 'usage',
-          quantity: -item.quantity,
-          total_cost: round2(item.quantity * ing.current_price),
-          usage_date: payload.p_usage_date,
-          meal_type: meal,
-          reason: payload.p_remarks,
-          created_at: new Date().toISOString(),
-          created_by: activeProfile.id,
-          profiles: { name: activeProfile.name },
-          ingredients: { name: ing.name, name_telugu: ing.name_telugu, category: ing.category, unit: ing.unit },
-        };
-        auditLogs.unshift({
-          id: crypto.randomUUID(),
-          created_at: row.created_at,
-          user_id: activeProfile.id,
-          user_name: activeProfile.name,
-          action: 'insert',
-          entity_name: 'stock_transactions',
-          after_value: row,
-          reason: row.reason,
-          highlight_reason: null,
-        });
-        return row;
-      });
-      txns = [...created, ...txns];
+      const deletedSet = new Set(deletedIds);
+      txns = [...created, ...txns.filter((t) => !deletedSet.has(t.id))];
       syncDailyExp(payload.p_usage_date);
-      return json({
-        deleted_ids: removed.map((r) => r.id),
+      const res = {
+        deleted_ids: deletedIds,
         transactions: created,
         ingredients: [...affected].map((id) => ingredients.find((i) => i.id === id)!),
+      };
+      if (payload.p_batch_id) batchReceipts.set(payload.p_batch_id, res);
+      return json(res);
+    }
+
+    if (endpoint === 'save_daily_remarks') {
+      const payload = route.request().postDataJSON();
+      rpcCalls.push({ rpc: 'save_daily_remarks', ...payload });
+      const text = String(payload.p_remarks ?? '').replace(/\n+$/, '');
+      dailyRemarks.set(payload.p_usage_date, text);
+      auditLogs.unshift({
+        id: crypto.randomUUID(),
+        created_at: new Date().toISOString(),
+        user_id: activeProfile.id,
+        user_name: activeProfile.name,
+        action: 'SAVE_REMARKS',
+        entity_name: 'daily_sheet_remarks',
+        reason: `Saved plain-text remarks for ${payload.p_usage_date}`,
+        highlight_reason: null,
       });
+      return json({ remark: { usage_date: payload.p_usage_date, remarks: text } });
+    }
+
+    if (endpoint === 'daily_sheet_remarks') {
+      return json([...dailyRemarks.entries()].map(([usage_date, remarks]) => ({ usage_date, remarks })));
     }
 
     if (endpoint === 'ingredients') {
@@ -439,7 +503,8 @@ await context.route('**/*', async (route) => {
                   meal_type: 'lunch',
                   items: [
                     { raw_name: 'Tea Powder', matched_ingredient_id: tea.id, quantity: 0.3, unit: 'kg', confidence: 0.98 },
-                    { raw_name: 'Ragi - 3', matched_ingredient_id: ragi.id, quantity: 3, unit: 'kg', confidence: 0.96 },
+                    { raw_name: 'Ragi - 3', matched_ingredient_id: ragi.id, quantity: 3, unit: 'kg', from_remarks: true, confidence: 0.96 },
+                    { raw_name: 'రాగి పిండి', matched_ingredient_id: ragi.id, quantity: 3, unit: 'kg', confidence: 0.96 },
                   ],
                 }),
               },
@@ -538,9 +603,15 @@ try {
   await page.locator(`[data-ingredient-id="${gram.id}"][data-part="major"]`).fill('4');
   await page.locator(`[data-ingredient-id="${gram.id}"][data-part="minor"]`).fill('');
   await page.locator(`[data-ingredient-id="${rice.id}"][data-part="major"]`).fill('');
-  await page.getByLabel('Sheet remarks row 1', { exact: true }).fill('Updated breakfast');
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
   await page.getByText('Daily usage updated. Stock has been recalculated.', { exact: true }).waitFor();
+  assert.equal(gram.current_stock, 96);
+  assert.equal(rice.current_stock, 103);
+
+  await page.getByLabel('Sheet remarks row 1', { exact: true }).fill('Updated breakfast');
+  assert(await page.getByRole('button', { name: 'Save Changes', exact: true }).isDisabled());
+  await page.getByRole('button', { name: 'Save Remarks', exact: true }).click();
+  await page.getByText('Remarks saved without changing quantities, stock, or totals.', { exact: true }).waitFor();
   assert.equal(gram.current_stock, 96);
   assert.equal(rice.current_stock, 103);
 
@@ -552,6 +623,78 @@ try {
   await page.getByText('Daily usage updated. Stock has been recalculated.', { exact: true }).waitFor();
   assert.equal(tea.current_stock, 100);
   assert.equal(ragi.current_stock, 100);
+
+  // 5b. Historical repricing & plain-text Remarks browser verification (₹200 -> ₹120, +2 kg stock, keep ₹60 price & untouched sibling)
+  const histDate = localDate(new Date(Date.now() - 86400000 * 3));
+  const untouchedDalTxn = {
+    id: crypto.randomUUID(),
+    ingredient_id: toorDal.id,
+    txn_type: 'usage',
+    quantity: -2,
+    unit_price: 50,
+    total_cost: 100,
+    usage_date: histDate,
+    meal_type: null,
+    reason: 'Legacy sheet remark',
+    created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+    ingredients: { name: toorDal.name, name_telugu: toorDal.name_telugu, category: toorDal.category, unit: toorDal.unit },
+  };
+  const oldRagiTxn = {
+    id: crypto.randomUUID(),
+    ingredient_id: ragi.id,
+    txn_type: 'usage',
+    quantity: -5,
+    unit_price: 40,
+    total_cost: 200,
+    usage_date: histDate,
+    meal_type: null,
+    reason: 'Legacy sheet remark',
+    created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+    ingredients: { name: ragi.name, name_telugu: ragi.name_telugu, category: ragi.category, unit: ragi.unit },
+  };
+  txns = [oldRagiTxn, untouchedDalTxn, ...txns];
+  ragi.current_price = 60;
+  syncDailyExp(histDate);
+  await applySessionProfile(adminProfile);
+  await page.locator('#nav-btn-daily-usage').click();
+  await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
+  await page.locator('main input[type="date"]').fill(histDate);
+  assert(await page.locator('.sheet-total').innerText().then((t) => t.includes('300.00')));
+  assert.equal(await page.getByLabel('Sheet remarks row 1', { exact: true }).inputValue(), 'Legacy sheet remark');
+
+  // Reduce Ragi 5 -> 3 while leaving Toor Dal at 2: preview shows ₹220.00 (Ragi ₹120 + Dal ₹100, NOT ₹280.00)
+  await page.locator(`[data-ingredient-id="${ragi.id}"][data-part="major"]`).fill('3');
+  assert(await page.locator('.sheet-total').innerText().then((t) => t.includes('220.00')));
+  await page.getByPlaceholder('Why is this quantity being corrected?', { exact: true }).fill('Scoop recount');
+  failNextBatch = true;
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await page.getByText('Simulated transient error', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await page.getByText('Daily usage updated. Stock has been recalculated.', { exact: true }).waitFor();
+  assert.equal(ragi.current_stock, 102);
+  assert.equal(ragi.current_price, 60);
+  assert(txns.some((t) => t.id === untouchedDalTxn.id && t.total_cost === 100));
+  assert.equal(summaries.get(histDate).total_expenditure, 220);
+
+  // Remarks-only update and clear on histDate must leave txns, stock, prices, and summaries identical
+  const txnSnapshot = JSON.stringify(txns.map((t) => ({ id: t.id, qty: t.quantity, cost: t.total_cost })));
+  await page.getByLabel('Sheet remarks row 1', { exact: true }).fill('Ragi - 3');
+  assert(await page.getByRole('button', { name: 'Save Changes', exact: true }).isDisabled());
+  await page.getByRole('button', { name: 'Save Remarks', exact: true }).click();
+  await page.getByText('Remarks saved without changing quantities, stock, or totals.', { exact: true }).waitFor();
+  assert.equal(JSON.stringify(txns.map((t) => ({ id: t.id, qty: t.quantity, cost: t.total_cost }))), txnSnapshot);
+  assert.equal(ragi.current_stock, 102);
+  assert.equal(ragi.current_price, 60);
+  assert.equal(summaries.get(histDate).total_expenditure, 220);
+  await page.getByLabel('Sheet remarks row 1', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Save Remarks', exact: true }).click();
+  await page.getByText('Remarks cleared without changing quantities, stock, or totals.', { exact: true }).waitFor();
+  assert.equal(JSON.stringify(txns.map((t) => ({ id: t.id, qty: t.quantity, cost: t.total_cost }))), txnSnapshot);
+  assert.equal(summaries.get(histDate).total_expenditure, 220);
 
   // 6. Direct Stock Adjustment: overflow check, Physical Count = 0 preview, direct Stamp
   await page.locator('#nav-btn-adjustment').click();
@@ -570,8 +713,8 @@ try {
   await page.locator('main select').selectOption('Found in Storage');
   await page.getByRole('button', { name: 'Stamp Adjustment', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm & Stamp', exact: true }).click();
-  await page.getByText('Stock adjusted: Ragi Flour is now 101.5 kg', { exact: true }).waitFor();
-  assert.equal(ragi.current_stock, 101.5);
+  await page.getByText('Stock adjusted: Ragi Flour is now 103.5 kg', { exact: true }).waitFor();
+  assert.equal(ragi.current_stock, 103.5);
 
   // 7. Daily Headcount
   await page.locator('#nav-btn-headcount').click();

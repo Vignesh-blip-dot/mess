@@ -454,3 +454,250 @@ export function scannedUsageToDrafts(
   );
   return { drafts, errors };
 }
+
+export interface HistoricalPriceResolution {
+  status: 'ok' | 'flagged';
+  rate: number | null;
+  oldQty: number;
+  oldCost: number;
+  reason?: string;
+}
+
+export interface DailyUsageEditEvaluation {
+  items: { ingredientId: string; quantity: number }[];
+  hasQuantityChanges: boolean;
+  totalCost: number;
+  errors: Record<string, string>;
+  flaggedItems: { ingredientId: string; name: string; reason: string }[];
+}
+
+export function getEffectiveDailyRemarks(
+  date: string,
+  entries: StockTransaction[],
+  dailySheetRemarks?: Record<string, string> | null,
+): string {
+  if (dailySheetRemarks && Object.prototype.hasOwnProperty.call(dailySheetRemarks, date)) {
+    return dailySheetRemarks[date] ?? '';
+  }
+  return mergeDailyRemarks(entries);
+}
+
+export function resolveIngredientHistoricalPrice(
+  ingredient: Ingredient,
+  date: string,
+  entries: StockTransaction[],
+  allTransactions: StockTransaction[],
+): HistoricalPriceResolution {
+  const ingEntries = entries.filter((t) => t.ingredient_id === ingredient.ingredient_id);
+  const oldQty = roundQuantity(ingEntries.reduce((sum, t) => sum + Math.abs(t.quantity), 0));
+  const oldCost =
+    Math.round(ingEntries.reduce((sum, t) => sum + (Number(t.total_cost) || 0), 0) * 100) / 100;
+
+  if (oldQty > 0) {
+    let explicitPrice: number | null = null;
+    let maxLower: number | null = null;
+    let minUpper: number | null = null;
+    let sumQty = 0;
+    let sumCost = 0;
+
+    for (const row of ingEntries) {
+      const rowQty = Math.abs(row.quantity);
+      if (!Number.isFinite(rowQty) || rowQty <= 0) {
+        return {
+          status: 'flagged',
+          rate: null,
+          oldQty,
+          oldCost,
+          reason: `Original quantity for ${ingredient.name} on ${date} is invalid. Flagged for review.`,
+        };
+      }
+
+      const rawUnitPrice =
+        row.unit_price != null && Number.isFinite(Number(row.unit_price))
+          ? Number(row.unit_price)
+          : null;
+      const rawCost =
+        row.total_cost != null && Number.isFinite(Number(row.total_cost))
+          ? Number(row.total_cost)
+          : null;
+
+      let rowLower: number;
+      let rowUpper: number;
+
+      if (rawUnitPrice !== null) {
+        if (rawUnitPrice < 0) {
+          return {
+            status: 'flagged',
+            rate: null,
+            oldQty,
+            oldCost,
+            reason: `Original recorded rate for ${ingredient.name} on ${date} is invalid. Flagged for review.`,
+          };
+        }
+        if (
+          rawCost !== null &&
+          Math.abs(Math.round(rowQty * rawUnitPrice * 100) / 100 - rawCost) > 0.02
+        ) {
+          return {
+            status: 'flagged',
+            rate: null,
+            oldQty,
+            oldCost,
+            reason: `Saved cost and recorded unit rate disagree for ${ingredient.name} on ${date}. Flagged for review.`,
+          };
+        }
+        if (explicitPrice !== null && Math.abs(explicitPrice - rawUnitPrice) > 0.0001) {
+          return {
+            status: 'flagged',
+            rate: null,
+            oldQty,
+            oldCost,
+            reason: `Multiple original rates found for ${ingredient.name} on ${date}. Flagged for review instead of using current price.`,
+          };
+        }
+        explicitPrice = rawUnitPrice;
+        rowLower = rawUnitPrice;
+        rowUpper = rawUnitPrice;
+      } else {
+        if (rawCost === null || rawCost <= 0) {
+          return {
+            status: 'flagged',
+            rate: null,
+            oldQty,
+            oldCost,
+            reason: `Original recorded rate for ${ingredient.name} on ${date} could not be determined reliably. Flagged for review instead of using current price.`,
+          };
+        }
+        rowLower = (rawCost - 0.0051) / rowQty;
+        rowUpper = (rawCost + 0.0051) / rowQty;
+      }
+
+      maxLower = maxLower === null ? rowLower : Math.max(maxLower, rowLower);
+      minUpper = minUpper === null ? rowUpper : Math.min(minUpper, rowUpper);
+      sumQty += rowQty;
+      sumCost += rawCost !== null ? rawCost : Math.round(rowQty * (rawUnitPrice ?? 0) * 100) / 100;
+    }
+
+    if (
+      sumQty <= 0 ||
+      maxLower === null ||
+      minUpper === null ||
+      maxLower > minUpper + 0.000001 ||
+      (explicitPrice !== null &&
+        (explicitPrice < maxLower - 0.000001 || explicitPrice > minUpper + 0.000001))
+    ) {
+      return {
+        status: 'flagged',
+        rate: null,
+        oldQty,
+        oldCost,
+        reason: `Multiple original rates found for ${ingredient.name} on ${date}. Flagged for review instead of using current price.`,
+      };
+    }
+
+    const rate = explicitPrice !== null ? explicitPrice : sumCost / sumQty;
+    return { status: 'ok', rate, oldQty, oldCost };
+  }
+
+  const hasLaterPurchase = allTransactions.some((t) => {
+    if (t.ingredient_id !== ingredient.ingredient_id || t.txn_type !== 'purchase') return false;
+    const txnDate = t.usage_date || t.created_at?.slice(0, 10) || '';
+    return txnDate > date;
+  });
+
+  if (hasLaterPurchase) {
+    return {
+      status: 'flagged',
+      rate: null,
+      oldQty: 0,
+      oldCost: 0,
+      reason: `Historical rate for ${ingredient.name} on ${date} cannot be determined reliably because later purchases changed current price. Flagged for review.`,
+    };
+  }
+
+  return {
+    status: 'ok',
+    rate: Number(ingredient.current_price) || 0,
+    oldQty: 0,
+    oldCost: 0,
+  };
+}
+
+export function evaluateDailyUsageEdit(
+  ingredients: Ingredient[],
+  drafts: Record<string, QuantityDraft>,
+  savedQuantities: Record<string, number>,
+  dateEntries: StockTransaction[],
+  allTransactions: StockTransaction[],
+  date: string,
+): DailyUsageEditEvaluation {
+  const items: { ingredientId: string; quantity: number }[] = [];
+  const errors: Record<string, string> = {};
+  const flaggedItems: { ingredientId: string; name: string; reason: string }[] = [];
+  let totalCost = 0;
+  let hasQuantityChanges = false;
+
+  for (const ing of ingredients) {
+    const oldQty = roundQuantity(savedQuantities[ing.ingredient_id] || 0);
+    const oldCost =
+      Math.round(
+        dateEntries
+          .filter((t) => t.ingredient_id === ing.ingredient_id)
+          .reduce((sum, t) => sum + (Number(t.total_cost) || 0), 0) * 100,
+      ) / 100;
+
+    const draft = drafts[ing.ingredient_id] ?? EMPTY_QUANTITY;
+    const hasInput = Boolean(draft.major.trim() || draft.minor.trim());
+    const qty = draftToQuantity(draft, ing.unit);
+
+    if (hasInput && (qty == null || qty < 0)) {
+      errors[ing.ingredient_id] = 'Enter a non-negative quantity (up to 3 decimals)';
+      continue;
+    }
+
+    const newQty = roundQuantity(qty || 0);
+    if (newQty > 0) {
+      items.push({ ingredientId: ing.ingredient_id, quantity: newQty });
+    }
+
+    if (newQty === oldQty) {
+      totalCost += oldCost;
+      continue;
+    }
+
+    hasQuantityChanges = true;
+    const availableStock = roundQuantity(ing.current_stock + oldQty);
+    if (newQty > oldQty && !ing.active) {
+      errors[ing.ingredient_id] = 'Inactive ingredient cannot add new usage';
+      continue;
+    }
+    if (newQty > oldQty && newQty > availableStock) {
+      errors[ing.ingredient_id] = `Only ${availableStock} ${ing.unit} available`;
+      continue;
+    }
+
+    if (newQty === 0) {
+      continue;
+    }
+
+    const resolution = resolveIngredientHistoricalPrice(ing, date, dateEntries, allTransactions);
+    if (resolution.status === 'flagged' || resolution.rate === null) {
+      const reason =
+        resolution.reason ||
+        `Original rate for ${ing.name} on ${date} is flagged for review instead of using current price.`;
+      errors[ing.ingredient_id] = reason;
+      flaggedItems.push({ ingredientId: ing.ingredient_id, name: ing.name, reason });
+      continue;
+    }
+
+    totalCost += Math.round(newQty * resolution.rate * 100) / 100;
+  }
+
+  return {
+    items,
+    hasQuantityChanges,
+    totalCost: Math.round(totalCost * 100) / 100,
+    errors,
+    flaggedItems,
+  };
+}

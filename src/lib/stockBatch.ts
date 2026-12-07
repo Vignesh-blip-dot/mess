@@ -19,6 +19,11 @@ export interface DailyUsageEdit {
   usageDate: string;
   mealType?: string;
   remarks?: string;
+  reason?: string;
+}
+export interface DailyRemarksSave {
+  usageDate: string;
+  remarks: string;
 }
 export interface SavedBatch {
   ingredients: any[];
@@ -26,6 +31,15 @@ export interface SavedBatch {
 }
 export interface SavedUsageEdit extends SavedBatch {
   deleted_ids: string[];
+}
+export interface SavedDailyRemarks {
+  remark: {
+    usage_date: string;
+    remarks: string;
+    updated_by?: string | null;
+    updated_by_name?: string | null;
+    updated_at?: string;
+  };
 }
 const pendingInMemory = new Map<string, { fingerprint: string; id: string }>();
 
@@ -154,6 +168,7 @@ export async function saveDailyUsageEdit(
     p_items: groupBatchItems(edit.items, false),
     p_meal_type: edit.mealType || null,
     p_remarks: edit.remarks?.trim() ? edit.remarks.replace(/\n+$/, '') : null,
+    p_reason: edit.reason?.trim() || null,
   };
   return runIdempotentRpc<SavedUsageEdit>(
     client,
@@ -168,5 +183,28 @@ export async function saveDailyUsageEdit(
           Array.isArray(data.transactions) &&
           Array.isArray(data.deleted_ids),
       ),
+  );
+}
+
+export async function saveDailyRemarksEdit(
+  client: Pick<SupabaseClient, 'rpc'>,
+  edit: DailyRemarksSave,
+  identity: string,
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
+): Promise<SavedDailyRemarks> {
+  if (!identity || !isValidDate(edit.usageDate) || edit.usageDate > localDate())
+    throw new Error('Choose a valid date before saving remarks.');
+  const payload = {
+    p_usage_date: edit.usageDate,
+    p_remarks: edit.remarks.trim() ? edit.remarks.replace(/\n+$/, '') : '',
+  };
+  return runIdempotentRpc<SavedDailyRemarks>(
+    client,
+    'save_daily_remarks',
+    payload,
+    `mess_pending_sheet:${identity}:daily_remarks`,
+    storage,
+    (data): data is SavedDailyRemarks =>
+      Boolean(data && data.remark && typeof data.remark.usage_date === 'string'),
   );
 }

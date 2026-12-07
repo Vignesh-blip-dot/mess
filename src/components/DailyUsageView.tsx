@@ -4,13 +4,12 @@ import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
 import {
   aggregateDailyUsage,
-  draftToQuantity,
+  evaluateDailyUsageEdit,
   formatMoney,
+  getEffectiveDailyRemarks,
   isValidDate,
   localDate,
-  mergeDailyRemarks,
   quantityToDraft,
-  roundQuantity,
   trackedSheetIngredients,
   withHistoricalIngredients,
   type QuantityDraft,
@@ -18,21 +17,29 @@ import {
 import type { MealType } from '../types';
 
 export function DailyUsageView() {
-  const { ingredients, transactions, hasStockEditAccess, updateDailyUsageBatch, showToast } = useApp();
+  const {
+    ingredients,
+    transactions,
+    dailySheetRemarks,
+    hasStockEditAccess,
+    updateDailyUsageBatch,
+    saveDailyRemarks,
+    showToast,
+  } = useApp();
   const [date, setDate] = useState(localDate());
   const [meal, setMeal] = useState<MealType | ''>('');
   const [search, setSearch] = useState('');
-  const [dirty, setDirty] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>({});
-  const [remarks, setRemarks] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [editedDrafts, setEditedDrafts] = useState<Record<string, QuantityDraft> | null>(null);
+  const [editedRemarks, setEditedRemarks] = useState<string | null>(null);
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [submitting, setSubmitting] = useState<'quantities' | 'remarks' | null>(null);
   const submittingRef = useRef(false);
 
   const summary = aggregateDailyUsage(transactions, date, meal);
   const entries = transactions.filter(
     (t) => t.txn_type === 'usage' && t.usage_date === date && (!meal || t.meal_type === meal),
   );
-  const savedRemarks = mergeDailyRemarks(entries);
+  const savedRemarks = getEffectiveDailyRemarks(date, entries, dailySheetRemarks);
   const allIngredients = withHistoricalIngredients(ingredients, entries);
   const tracked = trackedSheetIngredients(allIngredients);
 
@@ -41,67 +48,87 @@ export function DailyUsageView() {
     const qty = summary.quantities[ing.ingredient_id];
     if (qty > 0) savedDrafts[ing.ingredient_id] = quantityToDraft(qty, ing.unit);
   }
-  const activeDrafts = dirty ? drafts : savedDrafts;
-  const activeRemarks = dirty ? remarks : savedRemarks;
+  const activeDrafts = editedDrafts ?? savedDrafts;
+  const activeRemarks = editedRemarks ?? savedRemarks;
 
-  const errors: Record<string, string> = {};
-  const items: { ingredientId: string; quantity: number }[] = [];
-  let editedCost = 0;
+  const evaluation = hasStockEditAccess
+    ? evaluateDailyUsageEdit(
+        tracked,
+        activeDrafts,
+        summary.quantities,
+        entries,
+        transactions,
+        date,
+      )
+    : {
+        items: Object.entries(summary.quantities)
+          .filter(([, qty]) => qty > 0)
+          .map(([ingredientId, quantity]) => ({ ingredientId, quantity })),
+        hasQuantityChanges: false,
+        totalCost: summary.cost,
+        errors: {} as Record<string, string>,
+        flaggedItems: [] as { ingredientId: string; name: string; reason: string }[],
+      };
 
-  if (hasStockEditAccess) {
-    for (const ing of tracked) {
-      const draft = activeDrafts[ing.ingredient_id];
-      if (!draft || (!draft.major.trim() && !draft.minor.trim())) continue;
-      const oldUsed = summary.quantities[ing.ingredient_id] || 0;
-      const maxAvailable = roundQuantity(ing.current_stock + oldUsed);
-      const qty = draftToQuantity(draft, ing.unit);
-      if (qty == null || qty < 0) {
-        errors[ing.ingredient_id] = 'Enter a non-negative valid number';
-      } else if (!ing.active && qty > oldUsed) {
-        errors[ing.ingredient_id] = 'Inactive item cannot add usage';
-      } else if (qty > oldUsed && qty > maxAvailable) {
-        errors[ing.ingredient_id] = `Max available: ${maxAvailable} ${ing.unit}`;
-      } else if (qty > 0) {
-        items.push({ ingredientId: ing.ingredient_id, quantity: qty });
-        editedCost += qty * ing.current_price;
-      }
-    }
-  }
+  const errors = evaluation.errors;
+  const hasError = Object.keys(errors).length > 0;
+  const hasQuantityEdits = evaluation.hasQuantityChanges || hasError;
+  const hasRemarkEdits = editedRemarks !== null && editedRemarks !== savedRemarks;
+  const hasUnsavedChanges = hasQuantityEdits || hasRemarkEdits || Boolean(correctionReason.trim());
+  const displayedCost =
+    hasStockEditAccess && evaluation.hasQuantityChanges ? evaluation.totalCost : summary.cost;
+  const displayedCount = hasStockEditAccess
+    ? evaluation.items.length
+    : Object.keys(summary.quantities).length;
 
   const mealTaggedTypes = [...new Set(entries.map((e) => e.meal_type).filter(Boolean))];
   const clearDirty = () => {
-    setDirty(false);
-    setDrafts({});
-    setRemarks('');
+    setEditedDrafts(null);
+    setEditedRemarks(null);
+    setCorrectionReason('');
   };
   const switchDate = (next: string) => {
     if (next === date) return;
-    if (dirty && !window.confirm('Discard unsaved edits on this daily usage sheet?')) return;
+    if ((hasQuantityEdits || hasRemarkEdits) && !window.confirm('Discard unsaved edits on this daily usage sheet?'))
+      return;
     setDate(next);
     clearDirty();
   };
   const switchMeal = (next: MealType | '') => {
     if (next === meal) return;
-    if (dirty && !window.confirm('Discard unsaved edits on this daily usage sheet?')) return;
+    if ((hasQuantityEdits || hasRemarkEdits) && !window.confirm('Discard unsaved edits on this daily usage sheet?'))
+      return;
     setMeal(next);
     clearDirty();
   };
   const handleQuantityChange = (id: string, value: QuantityDraft) => {
     if (submitting) return;
-    const base = dirty ? drafts : savedDrafts;
-    setDrafts({ ...base, [id]: value });
-    if (!dirty) {
-      setRemarks(savedRemarks);
-      setDirty(true);
-    }
+    const base = editedDrafts ?? savedDrafts;
+    setEditedDrafts({ ...base, [id]: value });
   };
   const handleRemarksChange = (value: string) => {
     if (submitting) return;
-    if (!dirty) {
-      setDrafts(savedDrafts);
-      setDirty(true);
+    setEditedRemarks(value);
+  };
+
+  const handleSaveRemarks = async () => {
+    if (submittingRef.current || !hasStockEditAccess || !hasRemarkEdits) return;
+    if (!isValidDate(date) || date > localDate()) {
+      showToast('Select a valid date not in the future.', true);
+      return;
     }
-    setRemarks(value);
+    submittingRef.current = true;
+    setSubmitting('remarks');
+    try {
+      const success = await saveDailyRemarks({
+        usageDate: date,
+        remarks: activeRemarks,
+      });
+      if (success) setEditedRemarks(null);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(null);
+    }
   };
 
   const save = async (e: React.FormEvent) => {
@@ -111,8 +138,22 @@ export function DailyUsageView() {
       showToast('Select a valid date not in the future.', true);
       return;
     }
-    if (Object.keys(errors).length) {
-      showToast('Fix highlighted quantity errors before saving.', true);
+    if (hasError) {
+      showToast(
+        evaluation.flaggedItems.length
+          ? 'Review flagged historical pricing issues before saving quantity changes.'
+          : 'Fix highlighted quantity errors before saving.',
+        true,
+      );
+      return;
+    }
+    if (!evaluation.hasQuantityChanges) {
+      showToast(
+        hasRemarkEdits
+          ? 'No quantity changes to save. Use Save Remarks to update plain-text notes.'
+          : 'No quantity changes to save.',
+        true,
+      );
       return;
     }
     if (
@@ -126,7 +167,7 @@ export function DailyUsageView() {
     }
     if (
       entries.length > 0 &&
-      items.length === 0 &&
+      evaluation.items.length === 0 &&
       !window.confirm(
         `All usage quantities for ${date}${meal ? ` (${meal})` : ''} are cleared. Remove all saved usage entries for this selection?`,
       )
@@ -134,18 +175,21 @@ export function DailyUsageView() {
       return;
     }
     submittingRef.current = true;
-    setSubmitting(true);
+    setSubmitting('quantities');
     try {
       const success = await updateDailyUsageBatch({
-        items,
+        items: evaluation.items,
         usageDate: date,
         mealType: meal,
-        remarks: activeRemarks,
+        reason: correctionReason.trim() || undefined,
       });
-      if (success) clearDirty();
+      if (success) {
+        setEditedDrafts(null);
+        setCorrectionReason('');
+      }
     } finally {
       submittingRef.current = false;
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
@@ -174,7 +218,7 @@ export function DailyUsageView() {
               type="date"
               value={date}
               max={localDate()}
-              disabled={submitting}
+              disabled={Boolean(submitting)}
               onChange={(e) => switchDate(e.target.value)}
             />
           </label>
@@ -182,7 +226,7 @@ export function DailyUsageView() {
             Meal
             <select
               value={meal}
-              disabled={submitting}
+              disabled={Boolean(submitting)}
               onChange={(e) => switchMeal(e.target.value as MealType | '')}
             >
               <option value="">All meals / whole day</option>
@@ -203,7 +247,7 @@ export function DailyUsageView() {
           <button
             type="button"
             className="sheet-button"
-            disabled={submitting}
+            disabled={Boolean(submitting)}
             onClick={() => switchDate(localDate())}
           >
             Today
@@ -211,17 +255,17 @@ export function DailyUsageView() {
           <button
             type="button"
             className="sheet-button"
-            disabled={submitting}
+            disabled={Boolean(submitting)}
             onClick={() => switchDate(localDate(new Date(Date.now() - 86400000)))}
           >
             Yesterday
           </button>
         </div>
         {!hasStockEditAccess && <p className="sheet-notice">Your account has view-only access.</p>}
-        {!summary.count && !dirty && (
+        {!summary.count && !hasUnsavedChanges && (
           <p className="sheet-notice">
             No usage recorded for this date{meal ? ' and meal' : ''}.
-            {hasStockEditAccess ? ' Enter quantities below to save usage.' : ''}
+            {hasStockEditAccess ? ' Enter quantities below to save usage, or add a remark note.' : ''}
           </p>
         )}
         {hasStockEditAccess && !meal && mealTaggedTypes.length > 0 && (
@@ -229,6 +273,12 @@ export function DailyUsageView() {
             Includes meal-specific entries ({mealTaggedTypes.join(', ')}). Select a specific meal
             above to edit one meal without merging into whole-day totals.
           </p>
+        )}
+        {hasStockEditAccess && evaluation.flaggedItems.length > 0 && (
+          <div className="sheet-notice" role="alert">
+            <strong>Flagged for review — original rate could not be confirmed:</strong>{' '}
+            {evaluation.flaggedItems.map((item) => `${item.name}: ${item.reason}`).join(' · ')}
+          </div>
         )}
         <IngredientSheet
           ingredients={allIngredients}
@@ -238,7 +288,7 @@ export function DailyUsageView() {
           quantities={summary.quantities}
           drafts={hasStockEditAccess ? activeDrafts : undefined}
           onQuantityChange={hasStockEditAccess ? handleQuantityChange : undefined}
-          disabled={!hasStockEditAccess || submitting}
+          disabled={!hasStockEditAccess || Boolean(submitting)}
           errors={errors}
           search={search}
           remarks={activeRemarks}
@@ -246,33 +296,62 @@ export function DailyUsageView() {
         />
         <div className="sheet-total">
           <span>
-            {summary.count} saved entries ·{' '}
-            {hasStockEditAccess ? items.length : Object.keys(summary.quantities).length} ingredients
-            used{dirty ? ' (unsaved edits)' : ''}
+            {summary.count} saved entries · {displayedCount} ingredients used
+            {hasQuantityEdits
+              ? ' (unsaved quantity edits)'
+              : hasRemarkEdits
+                ? ' (unsaved remark)'
+                : ''}
           </span>
-          <strong>
-            Usage cost {formatMoney(hasStockEditAccess && dirty ? editedCost : summary.cost)}
-          </strong>
+          <strong>Usage cost {formatMoney(displayedCost)}</strong>
         </div>
         {hasStockEditAccess && (
           <div className="sheet-save-bar no-print">
-            <div>
+            <div className="space-y-1">
               <strong>
-                {items.length} ingredients {dirty ? 'in edited sheet' : 'saved'}
+                {displayedCount} ingredients {evaluation.hasQuantityChanges ? 'in edited sheet' : 'saved'}
               </strong>
               <span>
-                {dirty
-                  ? `Updated usage cost ${formatMoney(editedCost)}`
-                  : 'Edit any cell or remark above, then save changes'}
+                {evaluation.flaggedItems.length > 0
+                  ? 'Resolve flagged historical rates before saving quantities'
+                  : evaluation.hasQuantityChanges
+                    ? `Updated usage cost ${formatMoney(evaluation.totalCost)} (using recorded rates)`
+                    : hasRemarkEdits
+                      ? 'Remarks are plain text — click Save Remarks to update notes only'
+                      : 'Edit quantities for Save Changes, or edit Remarks and click Save Remarks'}
               </span>
+              {evaluation.hasQuantityChanges && (
+                <label className="mt-2 flex flex-col gap-1 text-xs text-[#4b5550]">
+                  <span>Correction reason (optional, logged to audit)</span>
+                  <input
+                    type="text"
+                    value={correctionReason}
+                    disabled={Boolean(submitting)}
+                    onChange={(e) => setCorrectionReason(e.target.value)}
+                    placeholder="Why is this quantity being corrected?"
+                    className="w-full sm:w-80 rounded border border-[#d6d1c4] bg-white px-2.5 py-1 text-xs text-[#111815]"
+                  />
+                </label>
+              )}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className="sheet-button"
-                disabled={submitting || !dirty}
+                disabled={Boolean(submitting) || !hasRemarkEdits}
+                onClick={handleSaveRemarks}
+              >
+                <Save size={15} />
+                {submitting === 'remarks' ? 'Saving Remarks…' : 'Save Remarks'}
+              </button>
+              <button
+                type="button"
+                className="sheet-button"
+                disabled={Boolean(submitting) || !hasUnsavedChanges}
                 onClick={() => {
-                  if (window.confirm('Discard unsaved edits and restore saved quantities?')) {
+                  if (
+                    window.confirm('Discard unsaved edits and restore saved quantities and remarks?')
+                  ) {
                     clearDirty();
                   }
                 }}
@@ -284,14 +363,14 @@ export function DailyUsageView() {
                 type="submit"
                 className="sheet-button primary"
                 disabled={
-                  submitting ||
-                  !dirty ||
-                  Object.keys(errors).length > 0 ||
-                  (!items.length && !entries.length)
+                  Boolean(submitting) ||
+                  !hasQuantityEdits ||
+                  hasError ||
+                  (!evaluation.items.length && !entries.length)
                 }
               >
                 <Save size={15} />
-                {submitting ? 'Saving…' : 'Save Changes'}
+                {submitting === 'quantities' ? 'Saving…' : 'Save Changes'}
               </button>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { isTrackedSheetIngredient, localDate, trackedSheetIngredients } from '../lib/dailySheet';
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   UserProfile,
   CoordinatorAccessLevel,
@@ -15,7 +15,7 @@ import {
   UnitConversion,
 } from '../types';
 import { createClient } from '@supabase/supabase-js';
-import { saveStockBatch, saveDailyUsageEdit, type StockBatch } from '../lib/stockBatch';
+import { saveStockBatch, saveDailyUsageEdit, saveDailyRemarksEdit, type StockBatch } from '../lib/stockBatch';
 import {
   getSupabase,
   supabase,
@@ -45,6 +45,7 @@ interface AppContextType {
   ingredients: Ingredient[];
   transactions: StockTransaction[];
   dailySummaries: Record<string, DailyExpenditureSummary>;
+  dailySheetRemarks: Record<string, string>;
   auditLogs: AuditLogEntry[];
   assignments: CoordinatorAssignment[];
   allProfiles: UserProfile[];
@@ -110,6 +111,11 @@ interface AppContextType {
     usageDate: string;
     mealType?: 'breakfast' | 'lunch' | 'dinner' | '';
     remarks?: string;
+    reason?: string;
+  }) => Promise<boolean>;
+  saveDailyRemarks: (data: {
+    usageDate: string;
+    remarks: string;
   }) => Promise<boolean>;
   stockAdjustment: (data: {
     ingredientId: string;
@@ -172,6 +178,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [dailySummaries, setDailySummaries] = useState<Record<string, DailyExpenditureSummary>>(() => {
     const saved = localStorage.getItem('mess_summaries');
     return saved ? JSON.parse(saved) : getInitialSummaries();
+  });
+
+  const [dailySheetRemarks, setDailySheetRemarks] = useState<Record<string, string>>(() => {
+    try {
+      const saved = localStorage.getItem('mess_daily_remarks');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
   });
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() => {
@@ -241,6 +256,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [dailySummaries]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem('mess_daily_remarks', JSON.stringify(dailySheetRemarks));
+    } catch {
+      /* Ignore storage quota errors for cached remarks. */
+    }
+  }, [dailySheetRemarks]);
+
+  useEffect(() => {
     localStorage.setItem('mess_audit_logs', JSON.stringify(auditLogs));
   }, [auditLogs]);
 
@@ -252,9 +275,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem('mess_all_profiles', JSON.stringify(allProfiles));
   }, [allProfiles]);
 
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = useCallback((message: string, isError = false) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, isError, visible: true });
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setToast((prev) => ({ ...prev, visible: false }));
     }, 3800);
   }, []);
@@ -507,6 +532,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             quantity: Number(row.quantity ?? row.qty ?? 0),
             entered_quantity: row.entered_quantity == null ? null : Number(row.entered_quantity),
             entered_unit: row.entered_unit || null,
+            unit_price: row.unit_price == null ? null : Number(row.unit_price),
             total_cost: Number(row.total_cost ?? row.cost ?? row.amount ?? 0),
             usage_date: row.usage_date || row.date || (row.created_at ? new Date(row.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]),
             meal_type: (row.meal_type as MealType) || null,
@@ -585,6 +611,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (Object.keys(summaryMap).length > 0 || creds.source !== 'fallback') {
           setDailySummaries(summaryMap);
         }
+      }
+
+      // 3b. Fetch Plain-Text Daily Sheet Remarks
+      try {
+        const { data: remarksData, error: remarksErr } = await client
+          .from('daily_sheet_remarks')
+          .select('usage_date, remarks');
+        if (!remarksErr && remarksData) {
+          const remarkMap: Record<string, string> = {};
+          remarksData.forEach((row: any) => {
+            if (row.usage_date) {
+              remarkMap[String(row.usage_date)] = String(row.remarks ?? '');
+            }
+          });
+          setDailySheetRemarks(remarkMap);
+        }
+      } catch {
+        // Optional when running against pre-migration schema.
       }
 
       // 4. Fetch Coordinator Assignments
@@ -762,6 +806,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         debouncedRefresh();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_summaries' }, () => {
+        debouncedRefresh();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_sheet_remarks' }, () => {
         debouncedRefresh();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_headcount' }, () => {
@@ -1204,10 +1251,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
       const saved: StockTransaction[] = result.transactions.map(row => {
         const ing = ingredients.find(i => i.ingredient_id === row.ingredient_id);
-        return { ...row, quantity:Number(row.quantity), total_cost:Number(row.total_cost), created_by_name:profile.name,
+        return { ...row, quantity:Number(row.quantity), unit_price: row.unit_price == null ? null : Number(row.unit_price), total_cost:Number(row.total_cost), created_by_name:profile.name,
           ingredients:ing ? { name:ing.name, name_telugu:ing.name_telugu, category:ing.category, unit:ing.unit } : undefined };
       });
       setTransactions(prev => [...saved, ...prev.filter(t => !saved.some(n => n.id === t.id))]);
+      if (batch.kind === 'usage' && batch.remarks?.trim()) {
+        setDailySheetRemarks(prev => ({ ...prev, [batch.usageDate]: batch.remarks!.replace(/\n+$/, '') }));
+      }
       showToast(batch.kind === 'usage' ? 'Usage saved. Stock has been updated.' : 'Purchase saved. Stock has been updated.');
       // The receipt has already confirmed the save; refresh summaries and other users' changes.
       void refreshDataFromSupabase();
@@ -1269,6 +1319,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return {
           ...row,
           quantity: Number(row.quantity),
+          unit_price: row.unit_price == null ? null : Number(row.unit_price),
           total_cost: Number(row.total_cost),
           created_by_name: profile.name,
           ingredients: ing
@@ -1282,16 +1333,74 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       });
       const savedSet = new Set(saved.map((t) => t.id));
+      const deletedCost = transactions
+        .filter((t) => deletedSet.has(t.id))
+        .reduce((sum, t) => sum + (Number(t.total_cost) || 0), 0);
+      const savedCost = saved.reduce((sum, t) => sum + (Number(t.total_cost) || 0), 0);
       setTransactions((prev) => [
         ...saved,
         ...prev.filter((t) => !deletedSet.has(t.id) && !savedSet.has(t.id)),
       ]);
+      if (deletedSet.size > 0 || saved.length > 0) {
+        setDailySummaries((prev) => {
+          const existing = prev[data.usageDate];
+          if (!existing) return prev;
+          const totalExpenditure = Math.max(
+            0,
+            Math.round((existing.total_expenditure - deletedCost + savedCost) * 100) / 100,
+          );
+          return {
+            ...prev,
+            [data.usageDate]: {
+              ...existing,
+              total_expenditure: totalExpenditure,
+              cost_per_head:
+                existing.total_people && existing.total_people > 0
+                  ? Math.round((totalExpenditure / existing.total_people) * 100) / 100
+                  : existing.cost_per_head,
+            },
+          };
+        });
+      }
       showToast('Daily usage updated. Stock has been recalculated.');
       void refreshDataFromSupabase();
       return true;
     } catch (error: any) {
       showToast(
         error.message || 'Could not update daily usage. Retry your unchanged changes.',
+        true,
+      );
+      return false;
+    }
+  };
+
+  // 3a. Save Plain-Text Daily Sheet Remarks (never modifies stock, prices, or usage rows)
+  const saveDailyRemarks: AppContextType['saveDailyRemarks'] = async ({ usageDate, remarks }) => {
+    if (!profile || !hasStockEditAccess) {
+      showToast('Your account has view-only access.', true);
+      return false;
+    }
+    try {
+      const result = await saveDailyRemarksEdit(
+        getSupabase(),
+        { usageDate, remarks },
+        `${getActiveCredentials().url}:${profile.id}`,
+        sessionStorage,
+      );
+      setDailySheetRemarks((prev) => ({
+        ...prev,
+        [result.remark.usage_date]: result.remark.remarks ?? '',
+      }));
+      showToast(
+        result.remark.remarks
+          ? 'Remarks saved without changing quantities, stock, or totals.'
+          : 'Remarks cleared without changing quantities, stock, or totals.',
+      );
+      void refreshDataFromSupabase();
+      return true;
+    } catch (error: any) {
+      showToast(
+        error.message || 'Could not save remarks. Retry your unchanged note.',
         true,
       );
       return false;
@@ -1847,6 +1956,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ingredients: trackedSheetIngredients(ingredients),
         transactions,
         dailySummaries,
+        dailySheetRemarks,
         auditLogs,
         assignments,
         allProfiles,
@@ -1870,6 +1980,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logUsageBatch,
         updateIngredientConversions,
         updateDailyUsageBatch,
+        saveDailyRemarks,
         stockAdjustment,
         addIngredient,
         toggleIngredientActive,

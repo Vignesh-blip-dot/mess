@@ -11,15 +11,16 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROMIUM_PATH || undefined,
-  args: process.env.CHROMIUM_PATH
-    ? [
-        '--no-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--single-process',
-        '--no-zygote',
-      ]
-    : undefined,
+  args:
+    process.env.CHROMIUM_PATH && process.platform !== 'win32'
+      ? [
+          '--no-sandbox',
+          '--disable-dev-shm-usage',
+          '--disable-gpu',
+          '--single-process',
+          '--no-zygote',
+        ]
+      : undefined,
 });
 const context = await browser.newContext({
   viewport: { width: 1440, height: 1000 },
@@ -62,6 +63,8 @@ const onion = ingredients.find((i) => i.name === 'Tea Powder')!;
 const toorDal = ingredients.find((i) => i.name === 'Toor Dal')!;
 const rice = ingredients.find((i) => i.name === 'Rice')!;
 let txns: any[] = [];
+const dailyRemarks = new Map<string, string>();
+const batchReceipts = new Map<string, any>();
 let failSave = false;
 let rpcCalls: any[] = [];
 const errors: string[] = [];
@@ -81,6 +84,7 @@ await context.addInitScript(
     );
     localStorage.setItem('mess_transactions', '[]');
     localStorage.setItem('mess_summaries', '{}');
+    localStorage.setItem('mess_daily_remarks', '{}');
     localStorage.setItem('mess_audit_logs', '[]');
     localStorage.setItem('mess_all_profiles', JSON.stringify([profile]));
     localStorage.setItem('mess_assignments', '[]');
@@ -124,16 +128,20 @@ await context.route('**/*', async (route) => {
       rpcCalls.push(payload);
       if (failSave)
         return json({ message: 'Test save failure: insufficient stock', code: 'P0001' }, 400);
+      if (payload.p_batch_id && batchReceipts.has(payload.p_batch_id)) {
+        return json(batchReceipts.get(payload.p_batch_id));
+      }
       const saved = payload.p_items.map((item: any) => {
         const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
-        ing.current_stock += payload.p_kind === 'usage' ? -item.quantity : item.quantity;
+        ing.current_stock = Math.round((ing.current_stock + (payload.p_kind === 'usage' ? -item.quantity : item.quantity)) * 1000) / 1000;
         return {
           id: crypto.randomUUID(),
           ingredient_id: ing.id,
           txn_type: payload.p_kind,
           quantity: payload.p_kind === 'usage' ? -item.quantity : item.quantity,
+          unit_price: payload.p_kind === 'usage' ? ing.current_price : null,
           total_cost:
-            payload.p_kind === 'usage' ? item.quantity * ing.current_price : item.total_cost,
+            payload.p_kind === 'usage' ? Math.round(item.quantity * ing.current_price * 100) / 100 : item.total_cost,
           usage_date: payload.p_usage_date,
           meal_type: payload.p_meal_type,
           reason: payload.p_remarks,
@@ -142,53 +150,99 @@ await context.route('**/*', async (route) => {
         };
       });
       txns = [...saved, ...txns];
-      return json({
+      if (payload.p_kind === 'usage' && payload.p_remarks?.trim()) {
+        dailyRemarks.set(payload.p_usage_date, payload.p_remarks.replace(/\n+$/, ''));
+      }
+      const res = {
         ingredients: payload.p_items.map((item: any) =>
           ingredients.find((i) => i.id === item.ingredient_id),
         ),
         transactions: saved,
-      });
+      };
+      if (payload.p_batch_id) batchReceipts.set(payload.p_batch_id, res);
+      return json(res);
     }
     if (table === 'update_daily_usage') {
       const payload = route.request().postDataJSON();
       rpcCalls.push(payload);
+      if (payload.p_batch_id && batchReceipts.has(payload.p_batch_id)) {
+        return json(batchReceipts.get(payload.p_batch_id));
+      }
       const round3 = (n: number) => Math.round(n * 1000) / 1000;
+      const round2 = (n: number) => Math.round(n * 100) / 100;
       const meal = payload.p_meal_type || null;
-      const removed = txns.filter(
+      const targetTxns = txns.filter(
         (t) =>
           t.txn_type === 'usage' &&
           t.usage_date === payload.p_usage_date &&
           (!meal || t.meal_type === meal),
       );
-      const affectedIds = new Set<string>(removed.map((t) => t.ingredient_id));
-      for (const r of removed) {
-        const ing = ingredients.find((i) => i.id === r.ingredient_id);
-        if (ing) ing.current_stock = round3(ing.current_stock + -r.quantity);
+      const oldByIng = new Map<string, any[]>();
+      for (const t of targetTxns) {
+        const list = oldByIng.get(t.ingredient_id) || [];
+        list.push(t);
+        oldByIng.set(t.ingredient_id, list);
       }
-      txns = txns.filter((t) => !removed.includes(t));
-      const created = payload.p_items.map((item: any) => {
-        const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
-        affectedIds.add(ing.id);
-        ing.current_stock = round3(ing.current_stock - item.quantity);
-        return {
-          id: crypto.randomUUID(),
-          ingredient_id: ing.id,
-          txn_type: 'usage',
-          quantity: -item.quantity,
-          total_cost: item.quantity * ing.current_price,
-          usage_date: payload.p_usage_date,
-          meal_type: meal,
-          reason: payload.p_remarks,
-          created_at: new Date().toISOString(),
-          created_by: profile.id,
-        };
-      });
-      txns = [...created, ...txns];
-      return json({
-        deleted_ids: removed.map((r) => r.id),
+      const newByIng = new Map<string, number>();
+      for (const item of payload.p_items) {
+        newByIng.set(item.ingredient_id, round3((newByIng.get(item.ingredient_id) || 0) + item.quantity));
+      }
+      const allIngIds = new Set([...oldByIng.keys(), ...newByIng.keys()]);
+      const changedIds = new Set<string>();
+      const deletedIds: string[] = [];
+      const created: any[] = [];
+      for (const ingId of allIngIds) {
+        const oldRows = oldByIng.get(ingId) || [];
+        const oldQty = round3(oldRows.reduce((s, r) => s + -r.quantity, 0));
+        const newQty = round3(newByIng.get(ingId) || 0);
+        if (oldQty === newQty) continue;
+        changedIds.add(ingId);
+        const ing = ingredients.find((i) => i.id === ingId)!;
+        const rate =
+          oldQty > 0
+            ? Number(oldRows[0].unit_price ?? Number(oldRows[0].total_cost) / Math.abs(oldRows[0].quantity))
+            : ing.current_price;
+        ing.current_stock = round3(ing.current_stock + oldQty - newQty);
+        for (const r of oldRows) deletedIds.push(r.id);
+        if (newQty > 0) {
+          created.push({
+            id: crypto.randomUUID(),
+            ingredient_id: ing.id,
+            txn_type: 'usage',
+            quantity: -newQty,
+            unit_price: rate,
+            total_cost: round2(newQty * rate),
+            usage_date: payload.p_usage_date,
+            meal_type: meal,
+            reason: payload.p_remarks || null,
+            created_at: new Date().toISOString(),
+            created_by: profile.id,
+          });
+        }
+      }
+      if (!dailyRemarks.has(payload.p_usage_date)) {
+        const legacyNote = [...new Set(targetTxns.map((t) => t.reason).filter(Boolean))].join('\n');
+        if (legacyNote) dailyRemarks.set(payload.p_usage_date, legacyNote);
+      }
+      const deletedSet = new Set(deletedIds);
+      txns = [...created, ...txns.filter((t) => !deletedSet.has(t.id))];
+      const res = {
+        deleted_ids: deletedIds,
         transactions: created,
-        ingredients: [...affectedIds].map((id) => ingredients.find((i) => i.id === id)!),
-      });
+        ingredients: [...changedIds].map((id) => ingredients.find((i) => i.id === id)!),
+      };
+      if (payload.p_batch_id) batchReceipts.set(payload.p_batch_id, res);
+      return json(res);
+    }
+    if (table === 'save_daily_remarks') {
+      const payload = route.request().postDataJSON();
+      rpcCalls.push(payload);
+      const text = String(payload.p_remarks ?? '').replace(/\n+$/, '');
+      dailyRemarks.set(payload.p_usage_date, text);
+      return json({ remark: { usage_date: payload.p_usage_date, remarks: text } });
+    }
+    if (table === 'daily_sheet_remarks') {
+      return json([...dailyRemarks.entries()].map(([usage_date, remarks]) => ({ usage_date, remarks })));
     }
     if (table === 'ingredients') return json(ingredients);
     if (table === 'ingredient_current_stock')

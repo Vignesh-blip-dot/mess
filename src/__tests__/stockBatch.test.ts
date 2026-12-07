@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { saveDailyUsageEdit, saveStockBatch } from '../lib/stockBatch';
+import { saveDailyRemarksEdit, saveDailyUsageEdit, saveStockBatch } from '../lib/stockBatch';
 import { localDate } from '../lib/dailySheet';
 const batch = {
   kind: 'usage' as const,
@@ -76,6 +76,7 @@ describe('daily usage edit saves', () => {
         { ingredientId: 'rice', quantity: 0.5 },
       ],
       remarks: '\nEdited qty',
+      reason: 'Reweighed leftover',
     };
     await expect(saveDailyUsageEdit({ rpc } as any, edit, 'edit-user')).rejects.toThrow(
       'Network error',
@@ -87,7 +88,39 @@ describe('daily usage edit saves', () => {
     ]);
     expect(rpc.mock.calls[0][1].p_meal_type).toBe('lunch');
     expect(rpc.mock.calls[0][1].p_remarks).toBe('\nEdited qty');
+    expect(rpc.mock.calls[0][1].p_reason).toBe('Reweighed leftover');
     expect(rpc.mock.calls[0][1].p_batch_id).toBe(rpc.mock.calls[1][1].p_batch_id);
+  });
+
+  it('saves and clears plain-text remarks via save_daily_remarks idempotently', async () => {
+    const d = localDate();
+    const remarkReceipt = { remark: { usage_date: d, remarks: 'Ragi - 3' } };
+    const rpc = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Timeout'))
+      .mockResolvedValueOnce({ data: remarkReceipt, error: null })
+      .mockResolvedValueOnce({ data: { remark: { usage_date: d, remarks: '' } }, error: null });
+
+    await expect(
+      saveDailyRemarksEdit({ rpc } as any, { usageDate: d, remarks: 'Ragi - 3' }, 'remark-user'),
+    ).rejects.toThrow('Timeout');
+    expect(
+      await saveDailyRemarksEdit(
+        { rpc } as any,
+        { usageDate: d, remarks: 'Ragi - 3' },
+        'remark-user',
+      ),
+    ).toEqual(remarkReceipt);
+    expect(rpc.mock.calls[0][0]).toBe('save_daily_remarks');
+    expect(rpc.mock.calls[0][1].p_batch_id).toBe(rpc.mock.calls[1][1].p_batch_id);
+
+    const cleared = await saveDailyRemarksEdit(
+      { rpc } as any,
+      { usageDate: d, remarks: '' },
+      'remark-user',
+    );
+    expect(cleared.remark.remarks).toBe('');
+    expect(rpc.mock.calls[2][1].p_remarks).toBe('');
   });
 
   it('allows saving an empty item list to clear a date or meal usage', async () => {

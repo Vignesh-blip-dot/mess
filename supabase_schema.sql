@@ -38,6 +38,7 @@ create table if not exists public.stock_transactions (
     quantity numeric(12, 2) not null, -- Positive for purchase, negative for usage/loss
     entered_quantity numeric(12, 2), -- Optional packaging quantity (e.g. 2 bags, 1 tin)
     entered_unit text, -- Optional packaging unit name (e.g. '25 kg Bag', '15 kg Tin')
+    unit_price numeric, -- Recorded per-unit price at transaction time
     total_cost numeric(12, 2) not null default 0.00,
     usage_date date not null default current_date,
     meal_type text check (meal_type in ('breakfast', 'lunch', 'dinner', 'snacks', null)),
@@ -70,6 +71,14 @@ create table if not exists public.daily_summaries (
     total_people integer,
     cost_per_head numeric(10, 2),
     updated_at timestamptz default now()
+);
+
+create table if not exists public.daily_sheet_remarks (
+    usage_date date primary key,
+    remarks text not null default '',
+    updated_by uuid references public.profiles(id) on delete set null,
+    updated_by_name text,
+    updated_at timestamptz not null default now()
 );
 
 -- 7. IMMUTABLE AUDIT LOG TABLE
@@ -153,6 +162,7 @@ alter table public.ingredients enable row level security;
 alter table public.stock_transactions enable row level security;
 alter table public.coordinator_assignments enable row level security;
 alter table public.daily_summaries enable row level security;
+alter table public.daily_sheet_remarks enable row level security;
 alter table public.audit_logs enable row level security;
 
 -- Public read policies for authenticated users or public kiosk
@@ -161,6 +171,7 @@ create policy "Allow read ingredients" on public.ingredients for select using (t
 create policy "Allow read stock_transactions" on public.stock_transactions for select using (true);
 create policy "Allow read coordinator_assignments" on public.coordinator_assignments for select using (true);
 create policy "Allow read daily_summaries" on public.daily_summaries for select using (true);
+create policy "Allow read daily_sheet_remarks" on public.daily_sheet_remarks for select to authenticated using (true);
 create policy "Allow read audit_logs" on public.audit_logs for select using (true);
 
 -- Allow authenticated insertions/updates

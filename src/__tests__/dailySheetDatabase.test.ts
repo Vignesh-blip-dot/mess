@@ -25,14 +25,18 @@ const updateUsage = (
   meal: string | null = null,
   remarks: string | null = 'Edited note',
   id = crypto.randomUUID(),
+  reason: string | null = null,
 ) =>
-  query('select public.update_daily_usage($1,$2,$3::jsonb,$4,$5) as result', [
+  query('select public.update_daily_usage($1,$2,$3::jsonb,$4,$5,$6) as result', [
     id,
     date,
     JSON.stringify(items),
     meal,
     remarks,
+    reason,
   ]);
+const saveRemarks = (date = today, remarks = '', id = crypto.randomUUID()) =>
+  query('select public.save_daily_remarks($1,$2,$3) as result', [id, date, remarks]);
 const stock = async () =>
   (await query('select current_stock::float as stock from ingredients where id=$1', [rice]))[0]
     .stock;
@@ -66,7 +70,7 @@ beforeAll(async () => {
 }, 30000);
 beforeEach(async () => {
   await db.exec(
-    'truncate stock_transactions,mess_entry_batches,audit_logs,daily_summaries,coordinator_assignments,ingredients cascade;',
+    'truncate stock_transactions,mess_entry_batches,daily_sheet_remarks,audit_logs,daily_summaries,coordinator_assignments,ingredients cascade;',
   );
   await query(
     "insert into ingredients(id,name,name_telugu,category,unit,current_stock,current_price) values($1,'Rice','బియ్యం','provisions','kg',10,50),($2,'Sugar','పంచదార','perishable','kg',5,40)",
@@ -203,6 +207,172 @@ describe('daily-sheet SQL migration and transactional writes', () => {
     await asUser(coordinator);
     await updateUsage([{ ingredient_id: rice, quantity: 2.5 }], graceDate);
     expect(await stock()).toBe(6.5);
+  });
+
+  it('recomputes historical usage from original ₹40/kg rate -> ₹120, returns exact +2 kg, keeps ₹60/kg current price & untouched rows, logs audit, and preserves idempotent retries', async () => {
+    await query('update ingredients set current_stock = 10, current_price = 40 where id = $1', [sugar]);
+    const oldDate = (await query('select ($1::date - 10)::text as d', [today]))[0].d;
+    const purchaseDate = (await query('select ($1::date - 5)::text as d', [today]))[0].d;
+
+    // 5 kg @ ₹40/kg = ₹200 (Sugar acts as Ragi Flour), plus Rice 2 kg @ ₹50/kg = ₹100
+    await save(
+      [
+        { ingredient_id: sugar, quantity: 5 },
+        { ingredient_id: rice, quantity: 2 },
+      ],
+      'usage',
+      crypto.randomUUID(),
+      oldDate,
+    );
+    const untouchedRiceRow = (
+      await query(
+        "select id, total_cost::float as total_cost, created_at::text as created_at from stock_transactions where ingredient_id=$1 and usage_date=$2 and txn_type='usage'",
+        [rice, oldDate],
+      )
+    )[0];
+    expect(untouchedRiceRow.total_cost).toBe(100);
+
+    // Later purchase lifts Sugar's current_price from ₹40 -> ₹60/kg (remaining 5*40 + 10*70 = 900 / 15 = 60)
+    await save([{ ingredient_id: sugar, quantity: 10, total_cost: 700 }], 'purchase', crypto.randomUUID(), purchaseDate);
+    expect(
+      (await query('select current_stock::float as s, current_price::float as p from ingredients where id=$1', [sugar]))[0],
+    ).toEqual({ s: 15, p: 60 });
+
+    // Edit oldDate: reduce Sugar 5 -> 3 kg, keep Rice unchanged at 2 kg
+    const retryBatchId = crypto.randomUUID();
+    const editRes = (
+      await updateUsage(
+        [
+          { ingredient_id: sugar, quantity: 3 },
+          { ingredient_id: rice, quantity: 2 },
+        ],
+        oldDate,
+        null,
+        null,
+        retryBatchId,
+        'Measured wrong scoop',
+      )
+    )[0].result;
+
+    // Only Sugar row replaced; Rice row completely untouched!
+    expect(editRes.deleted_ids).toHaveLength(1);
+    expect(editRes.transactions).toHaveLength(1);
+    const riceRowAfter = (
+      await query(
+        "select id, total_cost::float as total_cost, created_at::text as created_at from stock_transactions where ingredient_id=$1 and usage_date=$2 and txn_type='usage'",
+        [rice, oldDate],
+      )
+    )[0];
+    expect(riceRowAfter).toEqual(untouchedRiceRow);
+
+    // Exactly +2 kg returned to Sugar stock (15 -> 17 kg), and current_price stays ₹60/kg!
+    expect(
+      (await query('select current_stock::float as s, current_price::float as p from ingredients where id=$1', [sugar]))[0],
+    ).toEqual({ s: 17, p: 60 });
+
+    // Day's Sugar cost drops from ₹200 -> ₹120 (at recorded ₹40/kg, NOT ₹180)
+    const sugarTxnAfter = (
+      await query(
+        "select quantity::float as q, unit_price::float as up, total_cost::float as c from stock_transactions where ingredient_id=$1 and usage_date=$2 and txn_type='usage'",
+        [sugar, oldDate],
+      )
+    )[0];
+    expect(sugarTxnAfter).toEqual({ q: -3, up: 40, c: 120 });
+
+    // Daily expenditure total on oldDate becomes ₹120 + ₹100 = ₹220
+    expect(
+      (await query('select total_expenditure::float as cost from daily_summaries where usage_date=$1', [oldDate]))[0].cost,
+    ).toBe(220);
+
+    // Audit records old/new qty, stock diff, who, and why
+    const audit = (
+      await query("select action, user_name, reason from audit_logs where action='EDIT_USAGE' order by created_at desc limit 1")
+    )[0];
+    expect(audit.user_name).toBe('admin');
+    expect(audit.reason).toContain('5.000 -> 3.000');
+    expect(audit.reason).toContain('+2.000');
+    expect(audit.reason).toContain('200.00 -> ₹120.00');
+    expect(audit.reason).toContain('Why: Measured wrong scoop');
+
+    // Retrying same request ID does NOT apply stock difference twice
+    const retryRes = (
+      await updateUsage(
+        [
+          { ingredient_id: sugar, quantity: 3 },
+          { ingredient_id: rice, quantity: 2 },
+        ],
+        oldDate,
+        null,
+        null,
+        retryBatchId,
+        'Measured wrong scoop',
+      )
+    )[0].result;
+    expect(retryRes).toEqual(editRes);
+    expect(
+      (await query('select current_stock::float as s from ingredients where id=$1', [sugar]))[0].s,
+    ).toBe(17);
+  });
+
+  it('flags conflicting historical rates and post-purchase additions without falling back to current price or modifying DB', async () => {
+    const conflictDate = (await query('select ($1::date - 12)::text as d', [today]))[0].d;
+    const laterDate = (await query('select ($1::date - 2)::text as d', [today]))[0].d;
+    await query(
+      "insert into stock_transactions(ingredient_id,txn_type,quantity,total_cost,usage_date,created_by) values($1,'usage',-2,80,$3,$4),($1,'usage',-3,180,$3,$4),($2,'purchase',2,200,$5,$4)",
+      [sugar, rice, conflictDate, admin, laterDate],
+    );
+    const beforeTxns = await query('select id, quantity::float as q, total_cost::float as c from stock_transactions order by id');
+
+    await expect(
+      updateUsage([{ ingredient_id: sugar, quantity: 4 }], conflictDate),
+    ).rejects.toThrow(/Multiple original rates.*Flagged for review/i);
+
+    await expect(
+      updateUsage(
+        [
+          { ingredient_id: sugar, quantity: 5 },
+          { ingredient_id: rice, quantity: 1 },
+        ],
+        conflictDate,
+      ),
+    ).rejects.toThrow(/later purchases changed current price.*Flagged for review/i);
+
+    expect(
+      await query('select id, quantity::float as q, total_cost::float as c from stock_transactions order by id'),
+    ).toEqual(beforeTxns);
+  });
+
+  it('saves, updates, and clears plain-text remarks without modifying ledger rows, stock, prices, or summaries', async () => {
+    const oldDate = (await query('select ($1::date - 4)::text as d', [today]))[0].d;
+    await save([{ ingredient_id: rice, quantity: 2 }], 'usage', crypto.randomUUID(), oldDate);
+
+    const snapTxns = await query('select id, ingredient_id, quantity::float as q, total_cost::float as c, reason from stock_transactions order by id');
+    const snapIngs = await query('select id, current_stock::float as s, current_price::float as p from ingredients order by id');
+    const snapSum = await query('select usage_date::text, total_expenditure::float as cost from daily_summaries order by usage_date');
+
+    await saveRemarks(oldDate, 'Plain note only');
+    await saveRemarks(oldDate, 'Ragi - 3');
+    expect(
+      (await query('select remarks from daily_sheet_remarks where usage_date=$1', [oldDate]))[0].remarks,
+    ).toBe('Ragi - 3');
+
+    await saveRemarks(oldDate, '');
+    expect(
+      (await query('select remarks from daily_sheet_remarks where usage_date=$1', [oldDate]))[0].remarks,
+    ).toBe('');
+
+    expect(await query('select id, ingredient_id, quantity::float as q, total_cost::float as c, reason from stock_transactions order by id')).toEqual(snapTxns);
+    expect(await query('select id, current_stock::float as s, current_price::float as p from ingredients order by id')).toEqual(snapIngs);
+    expect(await query('select usage_date::text, total_expenditure::float as cost from daily_summaries order by usage_date')).toEqual(snapSum);
+    expect(Number((await query("select count(*) as n from audit_logs where action='SAVE_REMARKS'"))[0].n)).toBe(3);
+
+    // Reapplying add_update_daily_usage_rpc.sql preserves everything cleanly
+    await db.exec(
+      readFileSync(new URL('../../scripts/sql/add_update_daily_usage_rpc.sql', import.meta.url), 'utf8'),
+    );
+    expect(
+      (await query('select remarks from daily_sheet_remarks where usage_date=$1', [oldDate]))[0].remarks,
+    ).toBe('');
   });
 });
 
@@ -411,7 +581,7 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
   }, 30000);
 
   beforeEach(async () => {
-    await liveDb.exec('truncate audit_log, stock_transactions, mess_entry_batches, coordinator_assignments, ingredients cascade;');
+    await liveDb.exec('truncate audit_log, stock_transactions, mess_entry_batches, daily_sheet_remarks, daily_headcount, coordinator_assignments, ingredients cascade;');
     await liveQuery(
       "insert into ingredients(id,name,name_telugu,category,unit,current_price) values($1,'Rice','బియ్యం','provisions','kg',50),($2,'Ghee','నెయ్యి','perishable','kg',580)",
       [rice, sugar],
@@ -525,5 +695,71 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
       readFileSync(new URL('../../scripts/sql/add_update_daily_usage_rpc.sql', import.meta.url), 'utf8'),
     );
     expect(await liveStock()).toBe(9.5);
+  });
+
+  it('preserves historical rates (₹200 -> ₹120, +2 kg stock, keeps ₹60 price & untouched rows) and plain-text remarks in live dynamic-stock schema', async () => {
+    const oldDate = (await liveQuery('select ($1::date - 7)::text as d', [liveToday]))[0].d;
+    await liveQuery("update ingredients set current_price = 40 where id = $1", [rice]);
+    await liveSave([{ ingredient_id: rice, quantity: 5 }, { ingredient_id: sugar, quantity: 1 }], 'usage', crypto.randomUUID(), oldDate);
+    const untouchedSugarId = (
+      await liveQuery("select id from stock_transactions where ingredient_id=$1 and usage_date=$2 and txn_type='usage'", [sugar, oldDate])
+    )[0].id;
+
+    // Later purchase leaves net 5 kg @ 40 + 10 kg @ 70 => weighted price becomes ₹60/kg
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 700 }], 'purchase', crypto.randomUUID(), liveToday, 'Sri Sai Traders');
+    expect(
+      Number((await liveQuery('select current_price::float as p from ingredients where id=$1', [rice]))[0].p),
+    ).toBe(60);
+
+    const stockBeforeEdit = await liveStock();
+    const editBatch = crypto.randomUUID();
+    const editRes = (
+      await liveQuery('select public.update_daily_usage($1,$2,$3::jsonb,null,null,$4) as result', [
+        editBatch,
+        oldDate,
+        JSON.stringify([{ ingredient_id: rice, quantity: 3 }, { ingredient_id: sugar, quantity: 1 }]),
+        'Historical recount',
+      ])
+    )[0].result;
+
+    // Only Rice was changed; Sugar stayed untouched
+    expect(editRes.deleted_ids).toHaveLength(1);
+    expect(
+      (await liveQuery("select id from stock_transactions where ingredient_id=$1 and usage_date=$2 and txn_type='usage'", [sugar, oldDate]))[0].id,
+    ).toBe(untouchedSugarId);
+    expect(await liveStock()).toBe(stockBeforeEdit + 2);
+    expect(
+      Number((await liveQuery('select current_price::float as p from ingredients where id=$1', [rice]))[0].p),
+    ).toBe(60);
+    expect(
+      (await liveQuery("select unit_price::float as up, total_cost::float as c from stock_transactions where ingredient_id=$1 and usage_date=$2 and txn_type='usage'", [rice, oldDate]))[0],
+    ).toEqual({ up: 40, c: 120 });
+
+    // Idempotent retry does not double stock return
+    await liveQuery('select public.update_daily_usage($1,$2,$3::jsonb,null,null,$4) as result', [
+      editBatch,
+      oldDate,
+      JSON.stringify([{ ingredient_id: rice, quantity: 3 }, { ingredient_id: sugar, quantity: 1 }]),
+      'Historical recount',
+    ]);
+    expect(await liveStock()).toBe(stockBeforeEdit + 2);
+
+    // Plain-text remarks save does not fire stock_transactions triggers or change daily_expenditure_summary
+    const sumBefore = await liveQuery('select usage_date::text, total_expenditure::float as exp from daily_expenditure_summary order by usage_date');
+    const txnCountBefore = Number((await liveQuery('select count(*) as n from stock_transactions'))[0].n);
+    await liveQuery('select public.save_daily_remarks($1,$2,$3) as result', [
+      crypto.randomUUID(),
+      oldDate,
+      'Ragi - 3',
+    ]);
+    expect(
+      (await liveQuery('select remarks from daily_sheet_remarks where usage_date=$1', [oldDate]))[0].remarks,
+    ).toBe('Ragi - 3');
+    expect(await liveStock()).toBe(stockBeforeEdit + 2);
+    expect(Number((await liveQuery('select count(*) as n from stock_transactions'))[0].n)).toBe(txnCountBefore);
+    expect(await liveQuery('select usage_date::text, total_expenditure::float as exp from daily_expenditure_summary order by usage_date')).toEqual(sumBefore);
+    expect(
+      Number((await liveQuery("select count(*) as n from audit_log where action='SAVE_REMARKS'"))[0].n),
+    ).toBe(1);
   });
 });

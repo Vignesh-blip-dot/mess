@@ -93,22 +93,30 @@ describe('usage sheet OCR adapter', () => {
     expect(prompt).toContain('Only extract rows with a handwritten quantity');
     expect(prompt).toContain('Tea Powder');
   });
-  it('keeps unreadable quantities and extra remarks items for correction while matching Ragi Flour', async () => {
+  it('keeps unreadable quantities, ignores items sourced from Remarks, and still reads Ragi Flour from its cell', async () => {
     mockResponse({
       usage_date: '2026-02-30',
       items: [
         { raw_name: 'Gram Flour', matched_ingredient_id: 'gram', quantity: null, confidence: 0.2 },
         { raw_name: 'Saffron', quantity: 3, unit: 'kg', confidence: 0.9 },
-        { raw_name: 'Ragi', quantity: 3, unit: 'kg', confidence: 0.95 },
+        { raw_name: 'Ragi - 3', matched_ingredient_id: 'ragi', quantity: 3, unit: 'kg', confidence: 0.9, from_remarks: true },
+        { raw_name: 'Ragi - 3', matched_ingredient_id: 'ragi', quantity: 3, unit: 'kg', confidence: 0.9, source: 'remarks' },
+        { raw_name: 'రాగి పిండి', matched_ingredient_id: 'ragi', quantity: 3, unit: 'kg', confidence: 0.95 },
       ],
     });
     const result = await scanMealUsageSheet(new Blob(), items);
     expect(result.usage_date).toBeNull();
+    expect(result.items).toHaveLength(3);
     expect(result.items[0].quantity).toBe(0);
     expect(result.items[0].confidence).toBe(0);
     expect(result.items[1].matched_ingredient_id).toBe('');
     expect(result.items[2].matched_ingredient_id).toBe('ragi');
     expect(result.items[2].quantity).toBe(3);
+
+    const prompt = vi.mocked(callGeminiVisionJson).mock.calls[0][0].systemPrompt;
+    expect(prompt).toContain('NEVER treat notes or numbers written in the Remarks area (such as "Ragi - 3") as ingredient quantities');
+    expect(prompt).toContain("an ingredient is ONLY extracted when a handwritten quantity appears in that ingredient's dedicated quantity cell");
+    expect(prompt).not.toContain('extract it as an item');
   });
   it('maps generic kg/litre column readings to bag/tin/bottle catalog units when non-convertible', async () => {
     mockResponse({

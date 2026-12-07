@@ -43,6 +43,7 @@ export interface StockTransaction {
   quantity: number; // canonical quantity in base unit
   entered_quantity?: number | null; // packaging quantity if non-base unit was used (e.g. 2)
   entered_unit?: string | null; // packaging unit name (e.g. "25 kg Bag")
+  unit_price?: number | null; // recorded unit rate at transaction time
   total_cost: number;
   usage_date: string; // YYYY-MM-DD
   meal_type?: MealType | null;

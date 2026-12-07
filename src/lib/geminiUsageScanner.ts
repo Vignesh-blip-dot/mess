@@ -76,7 +76,7 @@ CRITICAL MANDATORY RULES:
 1. ONLY QUANTITIES AND DATE: Usage sheets contain ingredient names, quantities used, units, and date of usage. There are NO prices, rates, or taxes on usage sheets. Do NOT try to extract prices or costs.
 2. MEAL TYPE (COMPLETELY OPTIONAL): Meal type is completely optional. Only if the sheet explicitly writes "Breakfast" / "Tiffin", "Lunch", or "Dinner" / "Night", set it to "breakfast", "lunch", or "dinner". If not explicitly mentioned, always return null.
 3. PRINTED SHEET LAYOUT: The form has three side-by-side ingredient blocks. Each block has an ingredient name and separate Kgs./gms. columns. Read each row within its block; never associate a number from a neighbouring block. Only extract rows with a handwritten quantity. Empty quantity cells mean no entry: omit them. Do not fill printed ingredient names with guessed quantities.
-4. QUANTITIES: Add handwritten expressions such as "5+14" = 19 and "1+3" = 4. A value in the kg column is kilograms (0.3 means 0.3 kg); combine a separate grams value (2 kg and 300 g = 2.3 kg). Respect L/ml and count units where indicated: for items whose catalog unit is bag, tin, or bottle (e.g., Rice, Salt, Crystal Salt, Tamarind, Dried Red Chillies, Cooking Oil, Tomato Sauce, Chilli Sauce), a handwritten number in the Kgs. column represents that catalog unit (e.g., Rice 7 = 7 bag, Cooking Oil 4 = 4 tin) unless explicitly written with g/ml. If a written quantity is unreadable, return null with low confidence; never default to 1. If a registered catalog ingredient (such as "Ragi - 3" for Ragi Flour) is handwritten in Remarks, extract it as an item; ignore non-catalog notes.
+4. QUANTITIES: Add handwritten expressions such as "5+14" = 19 and "1+3" = 4. A value in the kg column is kilograms (0.3 means 0.3 kg); combine a separate grams value (2 kg and 300 g = 2.3 kg). Respect L/ml and count units where indicated: for items whose catalog unit is bag, tin, or bottle (e.g., Rice, Salt, Crystal Salt, Tamarind, Dried Red Chillies, Cooking Oil, Tomato Sauce, Chilli Sauce), a handwritten number in the Kgs. column represents that catalog unit (e.g., Rice 7 = 7 bag, Cooking Oil 4 = 4 tin) unless explicitly written with g/ml. If a written quantity is unreadable, return null with low confidence; never default to 1. Remarks are plain-text notes only: NEVER treat notes or numbers written in the Remarks area (such as "Ragi - 3") as ingredient quantities; an ingredient is ONLY extracted when a handwritten quantity appears in that ingredient's dedicated quantity cell.
 5. REPEATED NAMES: Extract each handwritten entry once. If the same ingredient appears twice on the printed form, include only the quantities actually written in its cells; do not copy a quantity to a blank duplicate row.
 6. MULTI-PAGE & CONTINUATION:
    - If this sheet indicates more items follow on the next page (e.g. "continued...", "PTO", or arrow), set "is_continued": true.
@@ -91,7 +91,7 @@ Instructions:
    - Do NOT default to past years like 2024 or 2025 unless explicitly written.
    - If absent or unclear, return null.
 2. Identify Meal Type ONLY if explicitly specified ("breakfast", "lunch", "dinner", or null). Default is null.
-3. Extract each ingredient used:
+3. Extract each ingredient used (ONLY from its dedicated quantity cell; ignore numbers or notes written in the Remarks area):
    - "raw_name": The exact item text written on the usage sheet (e.g., "Rice", "Sona Masoori", "Toor Dal", "Oil", "Chilli Powder", "Salt").
    - "matched_ingredient_id": The ID of the matching ingredient from the catalog above, or null if no match.
    - "quantity": Number of units used (numeric e.g., 2, 5, 25, 50, 1.5).
@@ -136,6 +136,12 @@ Instructions:
 
   for (let i = 0; i < rawItems.length; i++) {
     const item = rawItems[i];
+    if (
+      item?.from_remarks === true ||
+      /^remarks?$/i.test(String(item?.source || '').trim())
+    ) {
+      continue;
+    }
     const rawName = String(item.raw_name || `Item ${i + 1}`).trim();
     let matchedIng: Ingredient | null = null;
     let confidence = typeof item.confidence === 'number' ? item.confidence : 0.8;
