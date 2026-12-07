@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import ExcelJS from 'exceljs';
 import { SHEET_ITEMS, defaultSheetUnit, localDate } from '../src/lib/dailySheet';
 
 const origin = process.env.UI_BASE_URL || 'https://full-app.test';
@@ -120,6 +121,7 @@ const samplePngBuffer = Buffer.from(
 const context = await browser.newContext({
   viewport: { width: 1440, height: 1000 },
   timezoneId: 'Asia/Kolkata',
+  acceptDownloads: true,
 });
 const page = await context.newPage();
 page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -716,6 +718,106 @@ try {
   }
   await page.locator('#finalize-report-btn').click();
   assert(await page.getByText(/Finalized/i).first().isVisible());
+
+  // 8b. Monthly Report Excel export (.xlsx) + short month + print/PDF verification
+  assert(await page.locator('#download-excel-btn').isVisible());
+  assert(await page.getByRole('button', { name: 'Print / Save PDF', exact: true }).isVisible());
+
+  const downloadReportWorkbook = async (filenamePrefix: string) => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#download-excel-btn').click(),
+    ]);
+    const suggested = download.suggestedFilename();
+    const savedPath = path.join(output, `${filenamePrefix}-${suggested}`);
+    await download.saveAs(savedPath);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(savedPath);
+    return { suggested, wb };
+  };
+
+  const mainExport = await downloadReportWorkbook('current');
+  const mainDaily = mainExport.wb.getWorksheet('Daily Consumption');
+  const mainSummary = mainExport.wb.getWorksheet('Summary');
+  assert(mainDaily && mainSummary);
+
+  const mainDailyHeader = mainDaily.getRow(1).values as any[];
+  assert(!mainDailyHeader.includes('Days Used'));
+  assert.equal(mainDailyHeader[1], 'Telugu Name');
+  assert.equal(mainDailyHeader[2], 'English Name');
+  assert.equal(mainDailyHeader[3], 'Unit');
+  assert.equal(mainDailyHeader[mainDailyHeader.length - 2], 'Total Used');
+  assert.equal(mainDailyHeader[mainDailyHeader.length - 1], 'Total Usage Cost (₹)');
+
+  const readSummaryRows = (ws: ExcelJS.Worksheet) => {
+    const out: Array<{ telugu: any; english: any; unit: any; totalUsed: any; totalCost: any }> = [];
+    for (let r = 2; r < ws.rowCount; r++) {
+      const row = ws.getRow(r);
+      out.push({
+        telugu: row.getCell(1).value,
+        english: row.getCell(2).value,
+        unit: row.getCell(3).value,
+        totalUsed: row.getCell(4).value,
+        totalCost: row.getCell(5).value,
+      });
+    }
+    return out;
+  };
+
+  const dailySummaryPairs = [];
+  const totalUsedCol = mainDailyHeader.length - 2;
+  const totalCostCol = mainDailyHeader.length - 1;
+  for (let r = 2; r <= mainDaily.rowCount; r++) {
+    const row = mainDaily.getRow(r);
+    dailySummaryPairs.push({
+      telugu: row.getCell(1).value,
+      english: row.getCell(2).value,
+      unit: row.getCell(3).value,
+      totalUsed: row.getCell(totalUsedCol).value,
+      totalCost: row.getCell(totalCostCol).value,
+    });
+  }
+  const summaryRows = readSummaryRows(mainSummary);
+  assert.deepEqual(dailySummaryPairs, summaryRows);
+
+  assert.equal(summaryRows.filter((r) => r.english === 'Cumin Seeds').length, 1);
+  assert.equal(summaryRows.filter((r) => r.english === 'Ragi Flour').length, 1);
+  assert.equal(summaryRows.some((r) => r.english === 'Onions'), false);
+
+  const grandTotalRow = mainSummary.getRow(mainSummary.rowCount);
+  assert.equal(grandTotalRow.getCell(2).value, 'Grand Total');
+  assert.equal(grandTotalRow.getCell(4).value, null);
+
+  const gramRow = summaryRows.find((r) => r.english === 'Gram Flour')!;
+  assert.equal(gramRow.totalUsed, 4);
+  assert.equal(gramRow.totalCost, 200);
+
+  if (histDate.slice(0, 7) === month) {
+    const ragiRow = summaryRows.find((r) => r.english === 'Ragi Flour')!;
+    const dalRow = summaryRows.find((r) => r.english === 'Toor Dal')!;
+    assert.equal(ragiRow.totalUsed, 3);
+    assert.equal(ragiRow.totalCost, 120);
+    assert.equal(dalRow.totalUsed, 2);
+    assert.equal(dalRow.totalCost, 100);
+    assert.equal(grandTotalRow.getCell(5).value, 420);
+  } else {
+    assert.equal(grandTotalRow.getCell(5).value, 200);
+  }
+
+  const monthInput = page.locator('#report-month-input, main input[type="month"]').first();
+  await monthInput.fill('2026-02');
+  const febExport = await downloadReportWorkbook('feb');
+  assert.equal(febExport.suggested, 'Feb_2026_Mess_Consumption_28_Days.xlsx');
+  const febDaily = febExport.wb.getWorksheet('Daily Consumption')!;
+  assert.equal((febDaily.getRow(1).values as any[]).length - 1, 3 + 28 + 2);
+
+  await monthInput.fill(month);
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#download-excel-btn').isVisible(), false);
+  assert(await page.locator('.report-page').first().isVisible());
+  const pdfBytes = await page.pdf({ format: 'A4', printBackground: true });
+  assert(pdfBytes.byteLength > 1000 && pdfBytes.subarray(0, 5).toString() === '%PDF-');
+  await page.emulateMedia({ media: 'screen' });
 
   // 9. Audit Log: verifies EDIT_USAGE + STOCK_ADJUSTMENT + Filters
   await page.locator('#nav-btn-audit-log').click();

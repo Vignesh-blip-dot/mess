@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import {
   FileText,
   Printer,
+  Download,
   CheckCircle,
   AlertCircle,
   Calendar,
@@ -14,9 +15,10 @@ import { DailyExpenditureSummary } from '../types';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
 import { IngredientSheet } from './IngredientSheet';
 import { localDate, withHistoricalIngredients, monthlySheetQuantities } from '../lib/dailySheet';
+import { downloadMonthlyConsumptionWorkbook } from '../lib/monthlyConsumptionExport';
 
 export function MonthlyReportView() {
-  const { ingredients, transactions, dailySummaries, finalizeMonth, hasStockEditAccess, profile } =
+  const { ingredients, transactions, dailySummaries, finalizeMonth, hasStockEditAccess, profile, showToast } =
     useApp();
 
   const now = new Date();
@@ -27,6 +29,7 @@ export function MonthlyReportView() {
   >('used');
   const [isFinalized, setIsFinalized] = useState(false);
   const [finalizedInfo, setFinalizedInfo] = useState<{ date: string; user: string } | null>(null);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
 
   const [year, month] = selectedMonth.split('-').map(Number);
   const monthStart = `${selectedMonth}-01`;
@@ -133,6 +136,23 @@ export function MonthlyReportView() {
     }
   };
 
+  const handleDownloadExcel = async () => {
+    if (isExportingExcel) return;
+    setIsExportingExcel(true);
+    try {
+      const { filename } = await downloadMonthlyConsumptionWorkbook(
+        ingredients,
+        transactions,
+        selectedMonth,
+      );
+      showToast(`Exported ${filename}`);
+    } catch (error: any) {
+      showToast(error?.message || 'Could not generate Excel workbook.', true);
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   const formatCurrency = (n: number | null | undefined) => {
     if (n === null || n === undefined) return '—';
     return `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -164,7 +184,17 @@ export function MonthlyReportView() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            id="download-excel-btn"
+            onClick={handleDownloadExcel}
+            disabled={isExportingExcel}
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-white border border-[#163e2c]/30 text-[#163e2c] hover:bg-[#e7f1ec] transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Download size={14} />
+            <span>{isExportingExcel ? 'Exporting…' : 'Download Excel (.xlsx)'}</span>
+          </button>
           <button
             onClick={() => window.print()}
             className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-white border border-[#e4e1d8] text-[#111815] hover:bg-[#f4f7f5] transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer"
