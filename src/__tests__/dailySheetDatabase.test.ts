@@ -762,4 +762,41 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
       Number((await liveQuery("select count(*) as n from audit_log where action='SAVE_REMARKS'"))[0].n),
     ).toBe(1);
   });
+
+  it('removes the 16 unnecessary ingredients and their transactions cleanly while keeping Ragi Flour active and recalculating summaries', async () => {
+    const ragiId = '4554a197-3d28-47b7-ab53-cfb6086f1ccb';
+    const chickenId = 'e31acc12-3fb0-4e00-a738-98cebacb6fc0';
+    const blackSaltId = 'adb820ff-c0cb-43c7-8c3f-9571699fa736';
+    await liveQuery(
+      `insert into ingredients(id,name,name_telugu,category,unit,current_price,tracks_usage,active) values
+        ($1,'Ragi Flour','రాగి పిండి','provisions','kg',45,true,true),
+        ($2,'Chicken',null,'perishable','kg',220,true,true),
+        ($3,'Black Salt','నల్ల ఉప్పు','provisions','kg',30,true,true)`,
+      [ragiId, chickenId, blackSaltId],
+    );
+    await liveSave([{ ingredient_id: chickenId, quantity: 2, total_cost: 440 }], 'purchase', crypto.randomUUID(), liveToday, 'Vendor');
+    await liveSave([{ ingredient_id: rice, quantity: 1 }, { ingredient_id: chickenId, quantity: 1 }], 'usage', crypto.randomUUID(), liveToday);
+    expect(
+      Number((await liveQuery('select total_expenditure::float as exp from daily_expenditure_summary where usage_date=$1', [liveToday]))[0].exp),
+    ).toBe(270);
+
+    // Execute as SQL editor (null auth.uid()) and run twice to verify idempotency
+    await liveQuery("select set_config('request.jwt.claim.sub','',false)");
+    const cleanupSql = readFileSync(new URL('../../scripts/sql/cleanup_unnecessary_ingredients.sql', import.meta.url), 'utf8');
+    await liveDb.exec(cleanupSql);
+    await liveDb.exec(cleanupSql);
+
+    const remainingIds = (await liveQuery('select id::text from ingredients order by id')).map((r: any) => r.id);
+    expect(remainingIds).toContain(rice);
+    expect(remainingIds).toContain(sugar);
+    expect(remainingIds).toContain(ragiId);
+    expect(remainingIds).not.toContain(chickenId);
+    expect(remainingIds).not.toContain(blackSaltId);
+    expect(
+      Number((await liveQuery('select count(*) as n from stock_transactions where ingredient_id = any($1)', [[chickenId, blackSaltId]]))[0].n),
+    ).toBe(0);
+    expect(
+      Number((await liveQuery('select total_expenditure::float as exp from daily_expenditure_summary where usage_date=$1', [liveToday]))[0].exp),
+    ).toBe(50);
+  });
 });
