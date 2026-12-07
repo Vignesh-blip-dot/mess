@@ -819,6 +819,80 @@ try {
   assert(pdfBytes.byteLength > 1000 && pdfBytes.subarray(0, 5).toString() === '%PDF-');
   await page.emulateMedia({ media: 'screen' });
 
+  // 8c. AppContext IST boundary normalization & flagged missing-date row (2025-11 vs 2025-12)
+  const moongDal = ingredients.find((i) => i.name === 'Moong Dal')!;
+  const wheatFlour = ingredients.find((i) => i.name === 'Wheat Flour')!;
+  const boundaryRow = {
+    id: crypto.randomUUID(),
+    ingredient_id: moongDal.id,
+    txn_type: 'usage',
+    quantity: -2,
+    unit_price: 90,
+    total_cost: 180,
+    usage_date: null,
+    created_at: '2025-11-30T19:00:00Z', // Dec 1 00:30 IST (= Nov 30 19:00 UTC)
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+  };
+  const preloggedBreakfastRow = {
+    id: crypto.randomUUID(),
+    ingredient_id: wheatFlour.id,
+    txn_type: 'usage',
+    quantity: -5,
+    unit_price: 50,
+    total_cost: 250,
+    usage_date: '2025-12-01',
+    meal_type: 'breakfast',
+    created_at: '2025-11-30T14:00:00Z',
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+  };
+  const unreliableDateRow = {
+    id: crypto.randomUUID(),
+    ingredient_id: gram.id,
+    txn_type: 'usage',
+    quantity: -9,
+    total_cost: 900,
+    usage_date: null,
+    date: null,
+    created_at: null,
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+  };
+  const savedTxnsBackup = txns;
+  txns = [boundaryRow, preloggedBreakfastRow, unreliableDateRow, ...txns];
+  await applySessionProfile(adminProfile);
+  await page.locator('#nav-btn-report').click();
+  await page.getByRole('heading', { name: 'Monthly Report', exact: true, level: 2 }).waitFor();
+  await page.locator('#flagged-date-banner').waitFor();
+
+  const reportMonthInput = page.locator('#report-month-input, main input[type="month"]').first();
+  await reportMonthInput.fill('2025-11');
+  const nov2025Export = await downloadReportWorkbook('nov2025');
+  assert.equal(nov2025Export.suggested, 'Nov_2025_Mess_Consumption_30_Days.xlsx');
+  const nov2025Summary = nov2025Export.wb.getWorksheet('Summary')!;
+  const nov2025Rows = readSummaryRows(nov2025Summary);
+  assert.equal(nov2025Rows.find((r) => r.english === 'Moong Dal')!.totalUsed, 0);
+  assert.equal(nov2025Rows.find((r) => r.english === 'Moong Dal')!.totalCost, 0);
+  assert.equal(nov2025Rows.find((r) => r.english === 'Wheat Flour')!.totalCost, 0);
+  assert.equal(nov2025Summary.getRow(nov2025Summary.rowCount).getCell(5).value, 0);
+
+  await reportMonthInput.fill('2025-12');
+  const dec2025Export = await downloadReportWorkbook('dec2025');
+  assert.equal(dec2025Export.suggested, 'Dec_2025_Mess_Consumption_31_Days.xlsx');
+  const dec2025Daily = dec2025Export.wb.getWorksheet('Daily Consumption')!;
+  const dec2025Summary = dec2025Export.wb.getWorksheet('Summary')!;
+  const dec2025Rows = readSummaryRows(dec2025Summary);
+  const moongRowIdx = dec2025Rows.findIndex((r) => r.english === 'Moong Dal') + 2;
+  assert.equal(dec2025Daily.getRow(moongRowIdx).getCell(4).value, 2); // 01 Dec
+  assert.equal(dec2025Rows.find((r) => r.english === 'Moong Dal')!.totalUsed, 2);
+  assert.equal(dec2025Rows.find((r) => r.english === 'Moong Dal')!.totalCost, 180);
+  assert.equal(dec2025Rows.find((r) => r.english === 'Wheat Flour')!.totalUsed, 5);
+  assert.equal(dec2025Rows.find((r) => r.english === 'Wheat Flour')!.totalCost, 250);
+  assert.equal(dec2025Rows.find((r) => r.english === 'Gram Flour')!.totalUsed, 0);
+  assert.equal(dec2025Summary.getRow(dec2025Summary.rowCount).getCell(5).value, 430);
+  txns = savedTxnsBackup;
+
   // 9. Audit Log: verifies EDIT_USAGE + STOCK_ADJUSTMENT + Filters
   await page.locator('#nav-btn-audit-log').click();
   await page.getByRole('heading', { name: 'Audit Log', exact: true, level: 2 }).waitFor();

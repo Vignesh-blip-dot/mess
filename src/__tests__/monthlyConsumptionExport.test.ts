@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
+import { normalizeSupabaseTransaction } from '../context/AppContext';
 import {
   SHEET_ITEMS,
   UNTRACKED_SHEET_KEYS,
@@ -298,5 +299,131 @@ describe('monthly consumption .xlsx export', () => {
     const headers29 = (wb29.getWorksheet('Daily Consumption')!.getRow(1).values as any[]).slice(1);
     expect(headers29).toHaveLength(3 + 29 + 2);
     expect(headers29[31]).toBe('29 Feb');
+  });
+
+  it('normalizes Supabase rows with Asia/Kolkata boundary dates and moves Dec 1 00:30 IST (Nov 30 19:00 UTC) out of November into December', async () => {
+    const ingredients = makeFullTrackedIngredients();
+    const ragi = ingredients.find((i) => i.name === 'Ragi Flour')!;
+    const toor = ingredients.find((i) => i.name === 'Toor Dal')!;
+    const jeera = ingredients.find((i) => i.name === 'Cumin Seeds')!;
+    const gram = ingredients.find((i) => i.name === 'Gram Flour')!;
+
+    // 1. Legacy row with null usage_date created at 2026-12-01 00:30 IST (= 2026-11-30 19:00 UTC)
+    const txDecMidnight = normalizeSupabaseTransaction(
+      {
+        id: 'sb-dec1-ist',
+        ingredient_id: ragi.ingredient_id,
+        txn_type: 'usage',
+        quantity: -4,
+        total_cost: 240,
+        usage_date: null,
+        created_at: '2026-11-30T19:00:00Z',
+      },
+      ragi,
+    );
+    expect(txDecMidnight.usage_date).toBe('2026-12-01');
+    expect(txDecMidnight.date_flagged).toBeUndefined();
+
+    // 2. Breakfast pre-logged on Nov 30 evening IST with explicit Dec 1 usage_date keeps Dec 1
+    const txBreakfastPrelogged = normalizeSupabaseTransaction(
+      {
+        id: 'sb-bfast-dec1',
+        ingredient_id: toor.ingredient_id,
+        txn_type: 'usage',
+        quantity: -5,
+        total_cost: 500,
+        usage_date: '2026-12-01',
+        meal_type: 'breakfast',
+        created_at: '2026-11-30T14:00:00Z',
+      },
+      toor,
+    );
+    expect(txBreakfastPrelogged.usage_date).toBe('2026-12-01');
+
+    // 3. Legacy `date` column fallback when `usage_date` is empty
+    const txLegacyDate = normalizeSupabaseTransaction(
+      {
+        id: 'sb-legacy-date',
+        ingredient_id: jeera.ingredient_id,
+        txn_type: 'usage',
+        quantity: -2,
+        total_cost: 400,
+        usage_date: null,
+        date: '2026-12-02',
+        created_at: '2026-12-05T10:00:00Z',
+      },
+      jeera,
+    );
+    expect(txLegacyDate.usage_date).toBe('2026-12-02');
+
+    // 4. Unreliable / missing date -> flagged instead of guessing today
+    const txUnreliable = normalizeSupabaseTransaction(
+      {
+        id: 'sb-bad-date',
+        ingredient_id: gram.ingredient_id,
+        txn_type: 'usage',
+        quantity: -9,
+        total_cost: 900,
+        usage_date: null,
+        date: null,
+        created_at: null,
+      },
+      gram,
+    );
+    expect(txUnreliable.usage_date).toBe('');
+    expect(txUnreliable.date_flagged).toBe(true);
+
+    const normalizedTxns = [txDecMidnight, txBreakfastPrelogged, txLegacyDate, txUnreliable];
+
+    // November 2026 workbook: Dec 1 IST row and breakfast entry MUST NOT appear on 30 Nov
+    const novExport = await createMonthlyConsumptionWorkbookBuffer(ingredients, normalizedTxns, '2026-11');
+    expect(novExport.filename).toBe('Nov_2026_Mess_Consumption_30_Days.xlsx');
+    expect(novExport.report.grandTotalCost).toBe(0);
+    expect(novExport.report.flaggedTransactions.map((t) => t.id)).toEqual(['sb-bad-date']);
+
+    const novWb = new ExcelJS.Workbook();
+    await novWb.xlsx.load(novExport.buffer as any);
+    const novDaily = novWb.getWorksheet('Daily Consumption')!;
+    const novSummary = novWb.getWorksheet('Summary')!;
+    const novRowIdx = (name: string) =>
+      novExport.report.rows.findIndex((r) => r.englishName === name) + 2;
+    expect(novDaily.getRow(novRowIdx('Ragi Flour')).getCell(3 + 30).value).toBeNull();
+    expect(novDaily.getRow(novRowIdx('Ragi Flour')).getCell(34).value).toBe(0);
+    expect(novDaily.getRow(novRowIdx('Ragi Flour')).getCell(35).value).toBe(0);
+    expect(novSummary.getRow(64).getCell(5).value).toBe(0);
+
+    // December 2026 workbook: entry appears once under 01 Dec and cost (₹240) moves with it
+    const decExport = await createMonthlyConsumptionWorkbookBuffer(ingredients, normalizedTxns, '2026-12');
+    expect(decExport.filename).toBe('Dec_2026_Mess_Consumption_31_Days.xlsx');
+    expect(decExport.report.flaggedTransactions.map((t) => t.id)).toEqual(['sb-bad-date']);
+
+    const decWb = new ExcelJS.Workbook();
+    await decWb.xlsx.load(decExport.buffer as any);
+    const decDaily = decWb.getWorksheet('Daily Consumption')!;
+    const decSummary = decWb.getWorksheet('Summary')!;
+    const decRowIdx = (name: string) =>
+      decExport.report.rows.findIndex((r) => r.englishName === name) + 2;
+
+    const ragiDecRow = decDaily.getRow(decRowIdx('Ragi Flour'));
+    expect(ragiDecRow.getCell(3 + 1).value).toBe(4); // 01 Dec
+    expect(ragiDecRow.getCell(35).value).toBe(4); // Total Used (31 days -> col 3 + 31 + 1 = 35)
+    expect(ragiDecRow.getCell(36).value).toBe(240); // Total Usage Cost (₹)
+
+    const toorDecRow = decDaily.getRow(decRowIdx('Toor Dal'));
+    expect(toorDecRow.getCell(3 + 1).value).toBe(5);
+    expect(toorDecRow.getCell(36).value).toBe(500);
+
+    const jeeraDecRow = decDaily.getRow(decRowIdx('Cumin Seeds'));
+    expect(jeeraDecRow.getCell(3 + 2).value).toBe(2);
+    expect(jeeraDecRow.getCell(36).value).toBe(400);
+
+    const gramDecRow = decDaily.getRow(decRowIdx('Gram Flour'));
+    expect(gramDecRow.getCell(35).value).toBe(0);
+    expect(gramDecRow.getCell(36).value).toBe(0);
+
+    expect(decSummary.getRow(decRowIdx('Ragi Flour')).getCell(4).value).toBe(4);
+    expect(decSummary.getRow(decRowIdx('Ragi Flour')).getCell(5).value).toBe(240);
+    expect(decSummary.getRow(64).getCell(4).value).toBeNull();
+    expect(decSummary.getRow(64).getCell(5).value).toBe(1140);
   });
 });

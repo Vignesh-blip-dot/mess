@@ -14,7 +14,12 @@ import { useApp } from '../context/AppContext';
 import { DailyExpenditureSummary } from '../types';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
 import { IngredientSheet } from './IngredientSheet';
-import { localDate, withHistoricalIngredients, monthlySheetQuantities } from '../lib/dailySheet';
+import {
+  localDate,
+  withHistoricalIngredients,
+  monthlySheetQuantities,
+  resolveTransactionDate,
+} from '../lib/dailySheet';
 import { downloadMonthlyConsumptionWorkbook } from '../lib/monthlyConsumptionExport';
 
 export function MonthlyReportView() {
@@ -41,10 +46,11 @@ export function MonthlyReportView() {
     year: 'numeric',
   });
 
-  // Filter transactions for this month
+  // Filter transactions for this month using IST date resolution
+  const flaggedDateTxns = transactions.filter((t) => resolveTransactionDate(t).flagged);
   const monthTxns = transactions.filter((t) => {
-    const d = t.usage_date || t.created_at.split('T')[0];
-    return d >= monthStart && d <= monthEnd;
+    const { date: d, flagged } = resolveTransactionDate(t);
+    return !flagged && Boolean(d) && d >= monthStart && d <= monthEnd;
   });
 
   // Daily rows in this month
@@ -140,12 +146,19 @@ export function MonthlyReportView() {
     if (isExportingExcel) return;
     setIsExportingExcel(true);
     try {
-      const { filename } = await downloadMonthlyConsumptionWorkbook(
+      const { filename, report } = await downloadMonthlyConsumptionWorkbook(
         ingredients,
         transactions,
         selectedMonth,
       );
-      showToast(`Exported ${filename}`);
+      if (report.flaggedTransactions.length > 0) {
+        showToast(
+          `Exported ${filename} (${report.flaggedTransactions.length} usage row(s) flagged with missing/invalid dates were excluded).`,
+          true,
+        );
+      } else {
+        showToast(`Exported ${filename}`);
+      }
     } catch (error: any) {
       showToast(error?.message || 'Could not generate Excel workbook.', true);
     } finally {
@@ -232,6 +245,29 @@ export function MonthlyReportView() {
           className="px-3 py-1.5 text-xs font-mono-fig bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
         />
       </div>
+
+      {flaggedDateTxns.length > 0 && (
+        <div
+          id="flagged-date-banner"
+          className="no-print bg-[#fef8e8] border border-[#e3c36e] rounded-xl px-4 py-3 text-xs text-[#7c5508] flex items-start gap-2.5"
+        >
+          <AlertCircle size={16} className="shrink-0 mt-0.5 text-[#b7791f]" />
+          <div>
+            <span className="font-bold">
+              {flaggedDateTxns.length} ledger transaction(s) flagged with missing or invalid dates:
+            </span>{' '}
+            excluded from monthly & Excel totals instead of guessing today&apos;s date (
+            {flaggedDateTxns
+              .slice(0, 3)
+              .map(
+                (t) =>
+                  `${t.ingredients?.name || t.ingredient_id}: ${t.date_issue_reason || 'unreliable date'}`,
+              )
+              .join('; ')}
+            {flaggedDateTxns.length > 3 ? ` …and ${flaggedDateTxns.length - 3} more` : ''}).
+          </div>
+        </div>
+      )}
 
       {/* Summary Page (Styled for print and screen) */}
       <div className="report-page bg-white border border-[#e4e1d8] rounded-xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(17,24,21,0.04)] space-y-4">

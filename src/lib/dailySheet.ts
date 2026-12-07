@@ -235,6 +235,95 @@ export const isValidDate = (value: string) =>
   Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
+export interface ResolvedTransactionDate {
+  date: string;
+  flagged: boolean;
+  reason: string | null;
+}
+
+/**
+ * Converts a timestamp (or Date) into an Asia/Kolkata (IST) calendar date (`YYYY-MM-DD`).
+ * Rejects impossible calendar prefixes like `2026-02-30T10:00:00Z` rather than rolling over.
+ */
+export function parseTimestampIST(value: unknown): string | null {
+  if (value == null) return null;
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? localDate(value) : null;
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed) && !isValidDate(trimmed.slice(0, 10))) {
+    return null;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isFinite(parsed.getTime()) ? localDate(parsed) : null;
+}
+
+/**
+ * Resolves a transaction's calendar date in Asia/Kolkata:
+ * 1. Explicit valid `usage_date`
+ * 2. Valid legacy `date`, or (when no saved date exists at all) `created_at` converted to IST
+ * 3. Flags unreliable/missing-date rows instead of guessing today
+ */
+export function resolveTransactionDate(row: {
+  usage_date?: unknown;
+  date?: unknown;
+  created_at?: unknown;
+  date_flagged?: boolean;
+  date_issue_reason?: string | null;
+}): ResolvedTransactionDate {
+  const usageRaw = typeof row.usage_date === 'string' ? row.usage_date.trim() : '';
+  if (usageRaw && isValidDate(usageRaw)) {
+    return { date: usageRaw, flagged: false, reason: null };
+  }
+
+  if (row.date_flagged) {
+    return {
+      date: '',
+      flagged: true,
+      reason: row.date_issue_reason || 'Transaction has no reliable date.',
+    };
+  }
+
+  const legacyRaw = typeof row.date === 'string' ? row.date.trim() : '';
+  if (legacyRaw) {
+    if (isValidDate(legacyRaw)) {
+      return { date: legacyRaw, flagged: false, reason: null };
+    }
+    const legacyTimestampDate =
+      !/^\d{4}-\d{2}-\d{2}$/.test(legacyRaw) ? parseTimestampIST(legacyRaw) : null;
+    if (legacyTimestampDate) {
+      return { date: legacyTimestampDate, flagged: false, reason: null };
+    }
+  } else if (row.date instanceof Date) {
+    const legacyDateObj = parseTimestampIST(row.date);
+    if (legacyDateObj) {
+      return { date: legacyDateObj, flagged: false, reason: null };
+    }
+  }
+
+  const hasUnusableSavedDate = Boolean(
+    usageRaw || legacyRaw || (row.usage_date != null && row.usage_date !== '') || row.date != null,
+  );
+  if (!hasUnusableSavedDate) {
+    const createdIst = parseTimestampIST(row.created_at);
+    if (createdIst) {
+      return { date: createdIst, flagged: false, reason: null };
+    }
+  }
+
+  const reason = usageRaw
+    ? `Saved usage date "${usageRaw}" is invalid.`
+    : legacyRaw
+      ? `Saved legacy date "${legacyRaw}" is invalid.`
+      : 'Transaction has no reliable usage date or timestamp.';
+  return { date: '', flagged: true, reason };
+}
+
 export const DEFAULT_SHEET_UNITS: Record<string, string> = {
   oil: 'tin',
   rice: 'bag',
@@ -360,9 +449,11 @@ export function aggregateDailyUsage(transactions: StockTransaction[], date: stri
   let cost = 0,
     count = 0;
   for (const txn of transactions) {
+    const { date: txnDate } = resolveTransactionDate(txn);
     if (
       txn.txn_type !== 'usage' ||
-      (txn.usage_date || txn.created_at?.slice(0, 10)) !== date ||
+      !txnDate ||
+      txnDate !== date ||
       (meal && txn.meal_type !== meal)
     )
       continue;
@@ -414,8 +505,9 @@ export function monthlySheetQuantities(
     result.closing[ing.ingredient_id] = ing.current_stock;
   }
   for (const txn of transactions) {
-    const id = txn.ingredient_id,
-      date = txn.usage_date || txn.created_at?.slice(0, 10);
+    const id = txn.ingredient_id;
+    const { date } = resolveTransactionDate(txn);
+    if (!date) continue;
     if (date >= start && id in result.opening)
       result.opening[id] = roundQuantity(result.opening[id] - txn.quantity);
     if (date > end && id in result.closing)
@@ -601,8 +693,8 @@ export function resolveIngredientHistoricalPrice(
 
   const hasLaterPurchase = allTransactions.some((t) => {
     if (t.ingredient_id !== ingredient.ingredient_id || t.txn_type !== 'purchase') return false;
-    const txnDate = t.usage_date || t.created_at?.slice(0, 10) || '';
-    return txnDate > date;
+    const { date: txnDate } = resolveTransactionDate(t);
+    return Boolean(txnDate) && txnDate > date;
   });
 
   if (hasLaterPurchase) {

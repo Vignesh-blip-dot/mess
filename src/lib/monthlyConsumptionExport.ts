@@ -1,9 +1,8 @@
 import type ExcelJS from 'exceljs';
 import type { Ingredient, StockTransaction } from '../types';
 import {
-  isValidDate,
-  localDate,
   matchSheetItem,
+  resolveTransactionDate,
   roundQuantity,
   SHEET_ITEMS,
   toBaseQuantity,
@@ -30,25 +29,17 @@ export interface MonthlyConsumptionReport {
   dayHeaders: string[];
   rows: MonthlyConsumptionRow[];
   grandTotalCost: number;
+  flaggedTransactions: StockTransaction[];
 }
 
 const SHEET_ORDER = new Map(SHEET_ITEMS.map((item, idx) => [item.key, idx]));
 
 /**
  * Resolves a transaction's effective calendar date in Asia/Kolkata (IST),
- * preferring the explicit saved `usage_date` over `created_at`.
+ * returning `''` when the row has no reliable date.
  */
 export function transactionUsageDateIST(txn: StockTransaction): string {
-  if (txn.usage_date && isValidDate(txn.usage_date)) {
-    return txn.usage_date;
-  }
-  if (txn.created_at) {
-    const parsed = new Date(txn.created_at);
-    if (Number.isFinite(parsed.getTime())) {
-      return localDate(parsed);
-    }
-  }
-  return '';
+  return resolveTransactionDate(txn).date;
 }
 
 /**
@@ -117,11 +108,16 @@ export function buildMonthlyConsumptionData(
     return `${String(i + 1).padStart(2, '0')} ${shortMonth}`;
   });
 
-  // Include only actual `usage` entries whose saved IST usage date falls inside the selected month.
+  // Include only actual `usage` entries with a reliable IST date inside the selected month.
+  const flaggedTransactions: StockTransaction[] = [];
   const monthUsageTxns = transactions.filter((txn) => {
     if (txn.txn_type !== 'usage') return false;
-    const d = transactionUsageDateIST(txn);
-    return d >= monthStart && d <= monthEnd;
+    const resolved = resolveTransactionDate(txn);
+    if (resolved.flagged || !resolved.date) {
+      flaggedTransactions.push(txn);
+      return false;
+    }
+    return resolved.date >= monthStart && resolved.date <= monthEnd;
   });
 
   const allIngredients = withHistoricalIngredients(ingredients, monthUsageTxns);
@@ -190,6 +186,7 @@ export function buildMonthlyConsumptionData(
     dayHeaders,
     rows,
     grandTotalCost,
+    flaggedTransactions,
   };
 }
 

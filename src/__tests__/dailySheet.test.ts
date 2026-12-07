@@ -10,6 +10,7 @@ import {
   getEffectiveDailyRemarks,
   quantityToDraft,
   resolveIngredientHistoricalPrice,
+  resolveTransactionDate,
   scannedUsageToDrafts,
   aggregateDailyUsage,
   toBaseQuantity,
@@ -18,6 +19,7 @@ import {
   monthlySheetQuantities,
   mergeDailyRemarks,
   defaultSheetUnit,
+  parseTimestampIST,
 } from '../lib/dailySheet';
 import type { Ingredient, StockTransaction } from '../types';
 const ingredient = (name: string, id = name): Ingredient => ({
@@ -368,5 +370,84 @@ describe('historical pricing resolution and plain-text remarks', () => {
       getEffectiveDailyRemarks('2026-12-01', legacyEntry, { '2026-12-01': 'Ragi - 3' }),
     ).toBe('Ragi - 3');
     expect(getEffectiveDailyRemarks('2026-12-01', legacyEntry, { '2026-12-01': '' })).toBe('');
+  });
+
+  it('resolves saved usage_date, legacy date, IST created_at, and flags unreliable dates', () => {
+    // 1. Valid usage_date stays on Dec 1 even if logged Nov 30 evening IST
+    expect(
+      resolveTransactionDate({
+        usage_date: '2026-12-01',
+        created_at: '2026-11-30T15:30:00Z',
+      }),
+    ).toEqual({ date: '2026-12-01', flagged: false, reason: null });
+
+    // 2a. Empty usage_date + valid legacy date keeps legacy date
+    expect(
+      resolveTransactionDate({
+        usage_date: '',
+        date: '2026-12-01',
+        created_at: '2026-11-30T19:00:00Z',
+      }),
+    ).toEqual({ date: '2026-12-01', flagged: false, reason: null });
+
+    // 2b. No saved date at all -> Dec 1 00:30 IST (Nov 30 19:00 UTC) converts to Asia/Kolkata Dec 1
+    expect(
+      resolveTransactionDate({
+        usage_date: null,
+        date: null,
+        created_at: '2026-11-30T19:00:00Z',
+      }),
+    ).toEqual({ date: '2026-12-01', flagged: false, reason: null });
+    expect(parseTimestampIST('2026-11-30T18:29:59Z')).toBe('2026-11-30');
+
+    // 3. Corrupt saved date or missing/invalid timestamp -> flagged instead of guessing today
+    const corruptSaved = resolveTransactionDate({
+      usage_date: '2026-02-30',
+      created_at: '2026-12-01T10:00:00Z',
+    });
+    expect(corruptSaved.flagged).toBe(true);
+    expect(corruptSaved.date).toBe('');
+
+    const missingAll = resolveTransactionDate({
+      usage_date: null,
+      date: null,
+      created_at: null,
+    });
+    expect(missingAll.flagged).toBe(true);
+    expect(missingAll.date).toBe('');
+
+    // Ensure aggregateDailyUsage and monthlySheetQuantities ignore flagged rows cleanly
+    const dal = { ...ingredient('Toor Dal', 'dal-1'), current_stock: 50 };
+    const flaggedTxn: StockTransaction = {
+      id: 'bad-1',
+      ingredient_id: dal.ingredient_id,
+      txn_type: 'usage',
+      quantity: -5,
+      total_cost: 500,
+      usage_date: '',
+      date_flagged: true,
+      created_at: '',
+      created_by: 'u1',
+    };
+    const decMidnightTxn: StockTransaction = {
+      id: 'ist-1',
+      ingredient_id: dal.ingredient_id,
+      txn_type: 'usage',
+      quantity: -2,
+      total_cost: 200,
+      usage_date: '',
+      created_at: '2026-11-30T19:00:00Z',
+      created_by: 'u1',
+    };
+    expect(aggregateDailyUsage([flaggedTxn, decMidnightTxn], '2026-11-30').cost).toBe(0);
+    expect(aggregateDailyUsage([flaggedTxn, decMidnightTxn], '2026-12-01').cost).toBe(200);
+    const sheetNov = monthlySheetQuantities([dal], [flaggedTxn, decMidnightTxn], '2026-11-01', '2026-11-30');
+    expect(sheetNov.used[dal.ingredient_id] || 0).toBe(0);
+    expect(sheetNov.opening[dal.ingredient_id]).toBe(52);
+    expect(sheetNov.closing[dal.ingredient_id]).toBe(52);
+    const sheetDec = monthlySheetQuantities([dal], [flaggedTxn, decMidnightTxn], '2026-12-01', '2026-12-31');
+    expect(sheetDec.used[dal.ingredient_id]).toBe(2);
+    expect(sheetDec.opening[dal.ingredient_id]).toBe(52);
+    expect(sheetDec.closing[dal.ingredient_id]).toBe(50);
   });
 });

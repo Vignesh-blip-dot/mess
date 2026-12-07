@@ -15,7 +15,13 @@ import {
 import { useApp } from '../context/AppContext';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
 import { IngredientSheet } from './IngredientSheet';
-import { aggregateDailyUsage, localDate, withHistoricalIngredients } from '../lib/dailySheet';
+import {
+  aggregateDailyUsage,
+  localDate,
+  parseTimestampIST,
+  resolveTransactionDate,
+  withHistoricalIngredients,
+} from '../lib/dailySheet';
 
 export function DashboardView() {
   const {
@@ -34,7 +40,7 @@ export function DashboardView() {
 
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const dayUsage = aggregateDailyUsage(transactions,selectedDate);
-  const sheetIngredients = withHistoricalIngredients(ingredients,transactions.filter(t => t.txn_type === 'usage' && t.usage_date === selectedDate));
+  const sheetIngredients = withHistoricalIngredients(ingredients,transactions.filter(t => t.txn_type === 'usage' && resolveTransactionDate(t).date === selectedDate));
 
   // Stock values
   const stockValue = ingredients.reduce((sum, i) => sum + (i.current_stock * i.current_price || 0), 0);
@@ -342,18 +348,21 @@ export function DashboardView() {
                   const isUsage = t.txn_type === 'usage';
                   const isPurchase = t.txn_type === 'purchase';
 
-                  // Prioritize usage_date (the actual date the purchase/usage was made)
-                  const rawTxnDate = t.usage_date || (t.created_at ? t.created_at.split('T')[0] : '');
+                  // Prioritize usage_date (the actual date the purchase/usage was made in IST)
+                  const resolvedDate = resolveTransactionDate(t);
+                  const rawTxnDate = resolvedDate.date;
                   const dateParts = rawTxnDate ? rawTxnDate.split('-') : [];
-                  const dateFormatted = dateParts.length === 3
-                    ? new Date(Number(dateParts[0]), Number(dateParts[1]) - 1, Number(dateParts[2])).toLocaleDateString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                      })
-                    : (rawTxnDate ? new Date(rawTxnDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '—');
+                  const dateFormatted = resolvedDate.flagged
+                    ? 'Flagged Date'
+                    : dateParts.length === 3
+                      ? new Date(Number(dateParts[0]), Number(dateParts[1]) - 1, Number(dateParts[2])).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                        })
+                      : '—';
 
-                  // Check if logged date is different from the purchase/usage date
-                  const rawLoggedDate = t.created_at ? t.created_at.split('T')[0] : '';
+                  // Check if logged date (in IST) differs from the purchase/usage date
+                  const rawLoggedDate = parseTimestampIST(t.created_at) || '';
                   const loggedParts = rawLoggedDate ? rawLoggedDate.split('-') : [];
                   const loggedFormatted = loggedParts.length === 3
                     ? new Date(Number(loggedParts[0]), Number(loggedParts[1]) - 1, Number(loggedParts[2])).toLocaleDateString('en-IN', {
@@ -369,7 +378,14 @@ export function DashboardView() {
                       className="hover:bg-[#193d2c]/5 transition-colors font-mono-fig text-[#131715]"
                     >
                       <td className="py-2.5 px-3 whitespace-nowrap text-[#131715]">
-                        <div className="font-semibold text-xs text-[#131715]">{dateFormatted}</div>
+                        <div
+                          className={`font-semibold text-xs ${
+                            resolvedDate.flagged ? 'text-[#942426]' : 'text-[#131715]'
+                          }`}
+                          title={resolvedDate.reason || undefined}
+                        >
+                          {dateFormatted}
+                        </div>
                         {isBackdated && (
                           <div className="text-[10px] text-[#8b948f] font-sans" title={`Logged into system on ${loggedFormatted}`}>
                             Logged: {loggedFormatted}

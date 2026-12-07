@@ -16,7 +16,12 @@ import {
 import { useApp } from '../context/AppContext';
 import { StockTransaction } from '../types';
 import { IngredientNameDisplay } from '../lib/ingredientDisplay';
-import { isTrackedSheetIngredient, localDate } from '../lib/dailySheet';
+import {
+  isTrackedSheetIngredient,
+  localDate,
+  parseTimestampIST,
+  resolveTransactionDate,
+} from '../lib/dailySheet';
 
 interface PurchaseBatchGroup {
   batchKey: string;
@@ -50,8 +55,8 @@ export function PurchasesView() {
         return ref ? isTrackedSheetIngredient(ref) : false;
       })
       .sort((a, b) => {
-        const dateA = a.usage_date || a.created_at;
-        const dateB = b.usage_date || b.created_at;
+        const dateA = resolveTransactionDate(a).date || a.created_at || '';
+        const dateB = resolveTransactionDate(b).date || b.created_at || '';
         return dateB.localeCompare(dateA);
       });
   }, [transactions, ingredients]);
@@ -105,7 +110,7 @@ export function PurchasesView() {
       const ing = ingredients.find((i) => i.ingredient_id === t.ingredient_id);
 
       // 3. Date filtering
-      const txnDate = t.usage_date || t.created_at.split('T')[0];
+      const txnDate = resolveTransactionDate(t).date;
       if (dateFilterMode === 'today') {
         const todayStr = localDate();
         if (txnDate !== todayStr) return false;
@@ -140,8 +145,8 @@ export function PurchasesView() {
     }).sort((a, b) => {
       if (sortOrder === 'cost_desc') return (b.total_cost || 0) - (a.total_cost || 0);
       if (sortOrder === 'cost_asc') return (a.total_cost || 0) - (b.total_cost || 0);
-      const dateA = a.usage_date || a.created_at;
-      const dateB = b.usage_date || b.created_at;
+      const dateA = resolveTransactionDate(a).date || a.created_at || '';
+      const dateB = resolveTransactionDate(b).date || b.created_at || '';
       if (sortOrder === 'date_asc') return dateA.localeCompare(dateB);
       return dateB.localeCompare(dateA);
     });
@@ -162,7 +167,7 @@ export function PurchasesView() {
     const groupsMap = new Map<string, StockTransaction[]>();
 
     filteredTxns.forEach((txn) => {
-      const pDate = txn.usage_date || txn.created_at.split('T')[0];
+      const pDate = resolveTransactionDate(txn).date || 'Flagged Date';
       const vend = (txn.vendor || '').trim().toLowerCase();
       const creator = (txn.created_by_name || txn.created_by || '').trim();
       const minutePrefix = txn.created_at ? txn.created_at.substring(0, 16) : pDate;
@@ -182,7 +187,7 @@ export function PurchasesView() {
 
       groups.push({
         batchKey: key,
-        purchaseDate: first.usage_date || first.created_at.split('T')[0],
+        purchaseDate: resolveTransactionDate(first).date || '',
         loggedTimestamp: first.created_at,
         vendor: first.vendor || null,
         createdBy: first.created_by_name || 'Staff User',
@@ -217,8 +222,8 @@ export function PurchasesView() {
   };
 
   const formatDate = (usageDate?: string | null, createdAt?: string | null) => {
-    const raw = usageDate || (createdAt ? createdAt.split('T')[0] : '');
-    if (!raw) return '—';
+    const raw = resolveTransactionDate({ usage_date: usageDate, created_at: createdAt }).date;
+    if (!raw) return 'Flagged Date';
     const parts = raw.split('-');
     if (parts.length === 3) {
       const [y, m, d] = parts.map(Number);
@@ -749,8 +754,9 @@ export function PurchasesView() {
                   const unitRate = t.quantity > 0 ? (t.total_cost || 0) / t.quantity : null;
 
                   // Date formatting
-                  const rawTxnDate = t.usage_date || (t.created_at ? t.created_at.split('T')[0] : '');
-                  const rawLoggedDate = t.created_at ? t.created_at.split('T')[0] : '';
+                  const resolvedDate = resolveTransactionDate(t);
+                  const rawTxnDate = resolvedDate.date;
+                  const rawLoggedDate = parseTimestampIST(t.created_at) || '';
                   const isBackdated = rawLoggedDate && rawTxnDate && rawLoggedDate !== rawTxnDate;
 
                   return (
@@ -760,8 +766,13 @@ export function PurchasesView() {
                     >
                       {/* Date */}
                       <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="font-semibold text-xs text-[#111815]">
-                          {formatDate(t.usage_date, t.created_at)}
+                        <div
+                          className={`font-semibold text-xs ${
+                            resolvedDate.flagged ? 'text-[#942426]' : 'text-[#111815]'
+                          }`}
+                          title={resolvedDate.reason || undefined}
+                        >
+                          {resolvedDate.flagged ? 'Flagged Date' : formatDate(t.usage_date, t.created_at)}
                         </div>
                         {isBackdated && (
                           <div

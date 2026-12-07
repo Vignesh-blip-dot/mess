@@ -45,7 +45,9 @@ export interface StockTransaction {
   entered_unit?: string | null; // packaging unit name (e.g. "25 kg Bag")
   unit_price?: number | null; // recorded unit rate at transaction time
   total_cost: number;
-  usage_date: string; // YYYY-MM-DD
+  usage_date: string; // YYYY-MM-DD (Asia/Kolkata), or '' if flagged as unreliable
+  date_flagged?: boolean;
+  date_issue_reason?: string | null;
   meal_type?: MealType | null;
   vendor?: string | null;
   reason?: string | null;

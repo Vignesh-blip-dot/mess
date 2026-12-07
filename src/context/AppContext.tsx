@@ -1,4 +1,4 @@
-import { isTrackedSheetIngredient, localDate, trackedSheetIngredients } from '../lib/dailySheet';
+import { isTrackedSheetIngredient, localDate, resolveTransactionDate, trackedSheetIngredients } from '../lib/dailySheet';
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   UserProfile,
@@ -150,6 +150,47 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 // Safely test if an ID matches UUID format for foreign key constraints in PostgreSQL
 function isValidUuid(id?: string | null): boolean {
   return Boolean(id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+}
+
+/**
+ * Normalizes a stock_transactions row read from Supabase (or RPC receipt) into an in-app
+ * StockTransaction, resolving `usage_date` in Asia/Kolkata (IST) and flagging rows with no reliable date.
+ */
+export function normalizeSupabaseTransaction(
+  row: any,
+  matchedIng?: Pick<Ingredient, 'name' | 'name_telugu' | 'category' | 'unit'>,
+  fallbackUserName = 'Staff User',
+): StockTransaction {
+  const ingId = String(row.ingredient_id || row.item_id || '');
+  const resolvedDate = resolveTransactionDate(row);
+
+  return {
+    id: String(row.id || crypto.randomUUID()),
+    ingredient_id: ingId,
+    txn_type: row.txn_type || row.type || 'usage',
+    quantity: Number(row.quantity ?? row.qty ?? 0),
+    entered_quantity: row.entered_quantity == null ? null : Number(row.entered_quantity),
+    entered_unit: row.entered_unit || null,
+    unit_price: row.unit_price == null ? null : Number(row.unit_price),
+    total_cost: Number(row.total_cost ?? row.cost ?? row.amount ?? 0),
+    usage_date: resolvedDate.date,
+    date_flagged: resolvedDate.flagged || undefined,
+    date_issue_reason: resolvedDate.reason || undefined,
+    meal_type: (row.meal_type as MealType) || null,
+    vendor: row.vendor || null,
+    reason: row.reason || null,
+    created_at: row.created_at ?? '',
+    created_by: row.created_by || 'system',
+    created_by_name: row.profiles?.name || row.created_by_name || fallbackUserName,
+    ingredients: matchedIng
+      ? {
+          name: matchedIng.name,
+          name_telugu: matchedIng.name_telugu,
+          category: matchedIng.category,
+          unit: matchedIng.unit,
+        }
+      : row.ingredients || undefined,
+  };
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -511,33 +552,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         totalCount += txnsData.length;
         const mappedTxns: StockTransaction[] = txnsData.map((row: any) => {
           const ingId = String(row.ingredient_id || row.item_id || '');
-          const matchedIng = ingredientMap[ingId];
-
-          return {
-            id: String(row.id || Math.random().toString()),
-            ingredient_id: ingId,
-            txn_type: row.txn_type || row.type || 'usage',
-            quantity: Number(row.quantity ?? row.qty ?? 0),
-            entered_quantity: row.entered_quantity == null ? null : Number(row.entered_quantity),
-            entered_unit: row.entered_unit || null,
-            unit_price: row.unit_price == null ? null : Number(row.unit_price),
-            total_cost: Number(row.total_cost ?? row.cost ?? row.amount ?? 0),
-            usage_date: row.usage_date || row.date || (row.created_at ? new Date(row.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]),
-            meal_type: (row.meal_type as MealType) || null,
-            vendor: row.vendor || null,
-            reason: row.reason || null,
-            created_at: row.created_at,
-            created_by: row.created_by || 'system',
-            created_by_name: row.profiles?.name || 'Staff User',
-            ingredients: matchedIng
-              ? {
-                  name: matchedIng.name,
-                  name_telugu: matchedIng.name_telugu,
-                  category: matchedIng.category,
-                  unit: matchedIng.unit,
-                }
-              : undefined,
-          };
+          return normalizeSupabaseTransaction(row, ingredientMap[ingId]);
         });
 
         if (mappedTxns.length > 0 || creds.source !== 'fallback') {
@@ -1258,11 +1273,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const row = changed.get(ing.ingredient_id);
         return row ? { ...ing, current_stock:Number(row.current_stock), current_price:Number(row.current_price) } : ing;
       }));
-      const saved: StockTransaction[] = result.transactions.map(row => {
-        const ing = ingredients.find(i => i.ingredient_id === row.ingredient_id);
-        return { ...row, quantity:Number(row.quantity), unit_price: row.unit_price == null ? null : Number(row.unit_price), total_cost:Number(row.total_cost), created_by_name:profile.name,
-          ingredients:ing ? { name:ing.name, name_telugu:ing.name_telugu, category:ing.category, unit:ing.unit } : undefined };
-      });
+      const saved: StockTransaction[] = result.transactions.map((row) =>
+        normalizeSupabaseTransaction(
+          row,
+          ingredients.find((i) => i.ingredient_id === row.ingredient_id),
+          profile.name,
+        ),
+      );
       setTransactions(prev => [...saved, ...prev.filter(t => !saved.some(n => n.id === t.id))]);
       if (batch.kind === 'usage' && batch.remarks?.trim()) {
         setDailySheetRemarks(prev => ({ ...prev, [batch.usageDate]: batch.remarks!.replace(/\n+$/, '') }));
@@ -1323,24 +1340,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }),
       );
       const deletedSet = new Set(result.deleted_ids.map(String));
-      const saved: StockTransaction[] = result.transactions.map((row) => {
-        const ing = ingredients.find((i) => i.ingredient_id === row.ingredient_id);
-        return {
-          ...row,
-          quantity: Number(row.quantity),
-          unit_price: row.unit_price == null ? null : Number(row.unit_price),
-          total_cost: Number(row.total_cost),
-          created_by_name: profile.name,
-          ingredients: ing
-            ? {
-                name: ing.name,
-                name_telugu: ing.name_telugu,
-                category: ing.category,
-                unit: ing.unit,
-              }
-            : undefined,
-        };
-      });
+      const saved: StockTransaction[] = result.transactions.map((row) =>
+        normalizeSupabaseTransaction(
+          row,
+          ingredients.find((i) => i.ingredient_id === row.ingredient_id),
+          profile.name,
+        ),
+      );
       const savedSet = new Set(saved.map((t) => t.id));
       const deletedCost = transactions
         .filter((t) => deletedSet.has(t.id))
