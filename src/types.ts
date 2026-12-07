@@ -106,6 +106,21 @@ export interface CoordinatorAssignment {
   created_by?: string;
 }
 
+export interface StockHandoverRecord {
+  id?: string;
+  month: string; // YYYY-MM (start-of-month / month-end period)
+  ingredient_id: string;
+  ingredient_name?: string | null;
+  newly_issued_quantity?: number | null;
+  total_handover_quantity?: number | null;
+  leftover_quantity?: number | null;
+  unit?: string | null;
+  confirmed?: boolean;
+  confirmed_at?: string | null;
+  confirmed_by?: string | null;
+  notes?: string | null;
+}
+
 export type PageId =
   | 'dashboard'
   | 'purchases'
@@ -117,6 +132,7 @@ export type PageId =
   | 'daily-usage'
   | 'headcount'
   | 'report'
+  | 'stock-handover'
   | 'audit-log'
   | 'coordinators'
   | 'create-account';

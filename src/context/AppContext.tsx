@@ -6,6 +6,7 @@ import {
   Ingredient,
   IngredientCategory,
   StockTransaction,
+  StockHandoverRecord,
   DailyExpenditureSummary,
   AuditLogEntry,
   CoordinatorAssignment,
@@ -16,6 +17,7 @@ import {
 } from '../types';
 import { createClient } from '@supabase/supabase-js';
 import { saveStockBatch, saveDailyUsageEdit, saveDailyRemarksEdit, type StockBatch } from '../lib/stockBatch';
+import { normalizeSupabaseHandoverRecord } from '../lib/stockHandover';
 import {
   getSupabase,
   supabase,
@@ -42,6 +44,7 @@ interface AppContextType {
   transactions: StockTransaction[];
   dailySummaries: Record<string, DailyExpenditureSummary>;
   dailySheetRemarks: Record<string, string>;
+  stockHandovers: StockHandoverRecord[];
   auditLogs: AuditLogEntry[];
   assignments: CoordinatorAssignment[];
   allProfiles: UserProfile[];
@@ -211,6 +214,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [dailySummaries, setDailySummaries] = useState<Record<string, DailyExpenditureSummary>>({});
 
   const [dailySheetRemarks, setDailySheetRemarks] = useState<Record<string, string>>({});
+
+  const [stockHandovers, setStockHandovers] = useState<StockHandoverRecord[]>([]);
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
@@ -632,6 +637,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       } catch {
         // Optional when running against pre-migration schema.
+      }
+
+      // 3c. Fetch confirmed Stock Handover records read-only if the optional table exists.
+      try {
+        const { data: handoverData, error: handoverErr } = await client
+          .from('stock_handovers')
+          .select('*');
+        if (!handoverErr && Array.isArray(handoverData)) {
+          setStockHandovers(
+            handoverData
+              .map(normalizeSupabaseHandoverRecord)
+              .filter((r): r is StockHandoverRecord => r !== null),
+          );
+        }
+      } catch {
+        // Optional when confirmed handover records table does not exist yet.
       }
 
       // 4. Fetch Coordinator Assignments
@@ -1230,6 +1251,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTransactions([]);
     setDailySummaries({});
     setDailySheetRemarks({});
+    setStockHandovers([]);
     setAuditLogs([]);
     setAssignments([]);
     setAllProfiles([]);
@@ -1972,6 +1994,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         transactions,
         dailySummaries,
         dailySheetRemarks,
+        stockHandovers,
         auditLogs,
         assignments,
         allProfiles,

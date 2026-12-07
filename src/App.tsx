@@ -13,6 +13,7 @@ import { AddIngredientView } from './components/AddIngredientView';
 import { DailyUsageView } from './components/DailyUsageView';
 import { HeadcountView } from './components/HeadcountView';
 import { MonthlyReportView } from './components/MonthlyReportView';
+import { StockHandoverView } from './components/StockHandoverView';
 import { AuditLogView } from './components/AuditLogView';
 import { CoordinatorsView } from './components/CoordinatorsView';
 import { CreateAccountView } from './components/CreateAccountView';
@@ -59,6 +60,8 @@ function MainAppShell() {
         return <HeadcountView key="headcount" />;
       case 'report':
         return <MonthlyReportView key="report" />;
+      case 'stock-handover':
+        return <StockHandoverView key="stock-handover" />;
       case 'audit-log':
         return <AuditLogView key="audit-log" />;
       case 'coordinators':

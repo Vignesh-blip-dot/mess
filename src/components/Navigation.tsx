@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Receipt,
   Download,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PageId } from '../types';
@@ -46,6 +47,7 @@ const ALL_NAV_ITEMS: NavItemDef[] = [
   { id: 'daily-usage', label: 'Daily Stock Usage', icon: CalendarDays, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'headcount', label: 'Daily Headcount', icon: Users, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'report', label: 'Monthly Report', icon: FileText, roles: ['admin', 'incharge', 'coordinator'] },
+  { id: 'stock-handover', label: 'Stock Handover', icon: ArrowLeftRight, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'audit-log', label: 'Audit Log', icon: ShieldCheck, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'coordinators', label: 'Manage Coordinators', icon: UserCheck, roles: ['admin'] },
   { id: 'create-account', label: 'Create Account', icon: UserPlus, roles: ['admin'] },

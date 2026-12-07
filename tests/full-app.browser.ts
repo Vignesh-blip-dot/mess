@@ -80,6 +80,7 @@ melon.name = 'Magaj (Dosapappu)';
 melon.name_telugu = null as any;
 
 let txns: any[] = [];
+let stockHandoversMock: any[] = [];
 const auditLogs: any[] = [];
 const summaries = new Map<string, any>();
 const dailyRemarks = new Map<string, string>();
@@ -436,6 +437,9 @@ await context.route('**/*', async (route) => {
     if (endpoint === 'coordinator_access_level') {
       return json({ message: 'Function not found in fixture', code: 'PGRST202' }, 404);
     }
+    if (endpoint === 'stock_handovers') {
+      return json(stockHandoversMock);
+    }
     return json([]);
   }
 
@@ -791,6 +795,9 @@ try {
   const gramRow = summaryRows.find((r) => r.english === 'Gram Flour')!;
   assert.equal(gramRow.totalUsed, 4);
   assert.equal(gramRow.totalCost, 200);
+  const reportText = await page.locator('main').innerText();
+  assert(!reportText.includes('Stock Handover'));
+  assert(!reportText.includes('Total Handover'));
 
   if (histDate.slice(0, 7) === month) {
     const ragiRow = summaryRows.find((r) => r.english === 'Ragi Flour')!;
@@ -893,6 +900,51 @@ try {
   assert.equal(dec2025Summary.getRow(dec2025Summary.rowCount).getCell(5).value, 430);
   txns = savedTxnsBackup;
 
+  // 8d. Stock Handover view-only screen: missing state, Oct 2 kg + Nov 10 kg = Nov 12 kg, 0 vs Not recorded
+  await page.locator('#nav-btn-stock-handover').click();
+  await page.getByRole('heading', { name: 'Stock Handover', exact: true, level: 2 }).waitFor();
+  await page.locator('#handover-missing-notice').waitFor();
+  assert.equal(await page.locator('#stock-handover-table tbody tr').count(), 62);
+  assert.equal(await page.locator('[data-handover-key="cumin"]').count(), 1);
+  assert.equal(await page.locator('[data-handover-key="ragi-flour"]').count(), 1);
+  assert.equal(await page.locator('[data-handover-key="onions"]').count(), 0);
+  assert((await page.locator('[data-handover-key="cumin"]').innerText()).includes('Not recorded'));
+  assert.equal(await page.locator('main button').count(), 0);
+  assert.equal(await page.locator('main form').count(), 0);
+
+  const jeeraIng = ingredients.find((i) => i.name === 'Cumin Seeds')!;
+  stockHandoversMock = [
+    { month: '2026-10', ingredient_id: jeeraIng.id, total_handover_quantity: 5, leftover_quantity: 2, confirmed: true },
+    { month: '2026-11', ingredient_id: jeeraIng.id, newly_issued_quantity: 10, total_handover_quantity: null, leftover_quantity: null, confirmed: true },
+    { month: '2026-11', ingredient_id: ragi.id, total_handover_quantity: 18, leftover_quantity: null, confirmed: true },
+    { month: '2026-10', ingredient_id: toorDal.id, leftover_quantity: 0, confirmed: true },
+    { month: '2026-11', ingredient_id: toorDal.id, newly_issued_quantity: 0, leftover_quantity: 0, confirmed: true },
+    { month: '2026-11', ingredient_id: rice.id, total_handover_quantity: 50, leftover_quantity: 20, confirmed: false },
+  ];
+  await applySessionProfile(adminProfile);
+  await page.locator('#nav-btn-stock-handover').click();
+  await page.getByRole('heading', { name: 'Stock Handover', exact: true, level: 2 }).waitFor();
+
+  await page.locator('#handover-month-input').fill('2026-10');
+  const octJeeraCells = page.locator('[data-handover-key="cumin"] td');
+  assert((await octJeeraCells.nth(3).innerText()).includes('5 kg'));
+  assert((await octJeeraCells.nth(4).innerText()).includes('2 kg'));
+  assert((await page.locator('[data-handover-key="toor-dal"] td').nth(4).innerText()).includes('0 kg'));
+
+  await page.locator('#handover-month-input').fill('2026-11');
+  const novJeeraCells = page.locator('[data-handover-key="cumin"] td');
+  assert((await novJeeraCells.nth(3).innerText()).includes('12 kg'));
+  assert((await novJeeraCells.nth(4).innerText()).includes('Not recorded'));
+  const novRagiCells = page.locator('[data-handover-key="ragi-flour"] td');
+  assert((await novRagiCells.nth(3).innerText()).includes('18 kg'));
+  assert((await novRagiCells.nth(4).innerText()).includes('Not recorded'));
+  const novDalCells = page.locator('[data-handover-key="toor-dal"] td');
+  assert((await novDalCells.nth(3).innerText()).includes('0 kg'));
+  assert((await novDalCells.nth(4).innerText()).includes('0 kg'));
+  assert((await page.locator('[data-handover-key="rice"] td').nth(3).innerText()).includes('Not recorded'));
+  assert((await page.locator('[data-handover-key="gram-flour"] td').nth(3).innerText()).includes('Not recorded'));
+  stockHandoversMock = [];
+
   // 9. Audit Log: verifies EDIT_USAGE + STOCK_ADJUSTMENT + Filters
   await page.locator('#nav-btn-audit-log').click();
   await page.getByRole('heading', { name: 'Audit Log', exact: true, level: 2 }).waitFor();
@@ -935,6 +987,10 @@ try {
   assert.equal(await page.locator('#nav-btn-log-purchase').count(), 0);
   assert.equal(await page.locator('#nav-btn-adjustment').count(), 0);
   assert.equal(await page.locator('#nav-btn-coordinators').count(), 0);
+  assert.equal(await page.locator('#nav-btn-stock-handover').count(), 1);
+  await page.locator('#nav-btn-stock-handover').click();
+  await page.getByRole('heading', { name: 'Stock Handover', exact: true, level: 2 }).waitFor();
+  assert.equal(await page.locator('main button').count(), 0);
 
   await applySessionProfile(offDutyCoordProfile, 'none');
   assert.equal(await page.locator('#nav-btn-log-purchase').count(), 0);
