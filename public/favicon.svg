@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="ledgerBg" x1="48" y1="36" x2="464" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#163e2c" />
+      <stop offset="100%" stop-color="#235d42" />
+    </linearGradient>
+    <linearGradient id="pageTint" x1="120" y1="136" x2="392" y2="376" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#a3d8be" stop-opacity="0.06" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#ledgerBg)" />
+  <rect x="18" y="18" width="476" height="476" rx="102" stroke="#a3d8be" stroke-opacity="0.22" stroke-width="4" />
+
+  <!-- Open Mess Register Book -->
+  <path
+    d="M256 168 C222 146 166 142 118 150 C110 151 104 158 104 166 V346 C104 355 112 362 121 360 C168 352 222 356 256 376 C290 356 344 352 391 360 C400 362 408 355 408 346 V166 C408 158 402 151 394 150 C346 142 290 146 256 168 Z"
+    fill="url(#pageTint)"
+    stroke="#f7f9f7"
+    stroke-width="22"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Center spine -->
+  <path d="M256 168 V376" stroke="#f7f9f7" stroke-width="20" stroke-linecap="round" />
+
+  <!-- Left page ruled lines -->
+  <path d="M148 206 H216" stroke="#a3d8be" stroke-width="14" stroke-linecap="round" />
+  <path d="M148 250 H216" stroke="#a3d8be" stroke-width="14" stroke-linecap="round" />
+  <path d="M148 294 H202" stroke="#a3d8be" stroke-width="14" stroke-linecap="round" />
+
+  <!-- Right page ruled lines -->
+  <path d="M296 206 H364" stroke="#a3d8be" stroke-width="14" stroke-linecap="round" />
+  <path d="M296 250 H364" stroke="#a3d8be" stroke-width="14" stroke-linecap="round" />
+  <path d="M296 294 H350" stroke="#a3d8be" stroke-width="14" stroke-linecap="round" />
+</svg>

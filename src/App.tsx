@@ -19,14 +19,17 @@ import { CreateAccountView } from './components/CreateAccountView';
 import { QuickActionModal } from './components/QuickActionModal';
 import { ToastNotification } from './components/ToastNotification';
 import { DatabaseStatusModal } from './components/DatabaseStatusModal';
+import { PwaManager, PwaOfflineNotice, useOnlineStatus } from './components/PwaManager';
 
 function MainAppShell() {
   const { profile, currentPage, isSupabaseLive } = useApp();
+  const isOnline = useOnlineStatus();
 
   // Gate access behind authentication: users must sign in first
   if (!profile) {
     return (
       <>
+        <PwaManager />
         <SignInPage />
         <DatabaseStatusModal />
         <ToastNotification />
@@ -73,12 +76,14 @@ function MainAppShell() {
       <Navigation />
 
       <div className="flex-1 flex flex-col min-w-0">
-        {!isSupabaseLive && (
+        {!isOnline ? (
+          <PwaOfflineNotice isOnline={isOnline} />
+        ) : !isSupabaseLive ? (
           <div className="no-print bg-[#fff9e6] border-b border-[#e5d5b0] px-4 py-2 text-center text-xs text-[#8a631e] font-medium flex items-center justify-center gap-2">
             <span className="inline-block w-2 h-2 rounded-full bg-[#d97706] animate-pulse"></span>
             <span>Connection not confirmed — showing cached data. New entries require a successful database save.</span>
           </div>
-        )}
+        ) : null}
 
         {/* Main Content Area */}
         <main className="flex-1 px-4 py-5 sm:px-8 sm:py-7 pb-28 lg:pb-12 max-w-[1480px] w-full mx-auto">
@@ -91,6 +96,7 @@ function MainAppShell() {
       {/* Modals & Overlays */}
       <QuickActionModal />
       {profile.role === 'admin' && <DatabaseStatusModal />}
+      <PwaManager showOfflineBanner={false} />
       <ToastNotification />
     </div>
   );

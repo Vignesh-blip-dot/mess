@@ -109,6 +109,7 @@ await context.route('**/*', async (route) => {
       '.woff': 'font/woff',
       '.svg': 'image/svg+xml',
       '.png': 'image/png',
+      '.webmanifest': 'application/manifest+json',
     };
     try {
       return route.fulfill({

@@ -177,16 +177,17 @@ await context.route('**/*', async (route) => {
     if (process.env.UI_BASE_URL) return route.continue();
     const file = path.join(process.cwd(), 'dist', url.pathname === '/' ? 'index.html' : url.pathname);
     const ext = path.extname(file);
-    const mime =
-      ext === '.js'
-        ? 'application/javascript'
-        : ext === '.css'
-          ? 'text/css'
-          : ext === '.woff2'
-            ? 'font/woff2'
-            : ext === '.woff'
-              ? 'font/woff'
-              : 'text/html';
+    const mimeMap: Record<string, string> = {
+      '.js': 'application/javascript',
+      '.css': 'text/css',
+      '.woff2': 'font/woff2',
+      '.woff': 'font/woff',
+      '.png': 'image/png',
+      '.svg': 'image/svg+xml',
+      '.webmanifest': 'application/manifest+json',
+      '.json': 'application/json',
+    };
+    const mime = mimeMap[ext] || 'text/html';
     try {
       return route.fulfill({ status: 200, contentType: mime, body: await readFile(file) });
     } catch {
@@ -797,8 +798,39 @@ try {
   await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Save Changes', exact: true }).count(), 1);
 
+  // 13. PWA verification: manifest, NetworkOnly SW rules, offline banner, and install prompt button
+  const manifestRes = await page.evaluate(async () => {
+    const manifestLink = document.querySelector('link[rel="manifest"]')?.getAttribute('href');
+    const manifest = await (await fetch(manifestLink || '/manifest.webmanifest')).json();
+    const swText = await (await fetch('/sw.js')).text();
+    const iconStatuses = await Promise.all(
+      (manifest.icons || []).map(async (ic: any) => (await fetch(ic.src)).status),
+    );
+    return { manifestLink, manifest, swText, iconStatuses };
+  });
+  assert.equal(manifestRes.manifestLink, '/manifest.webmanifest');
+  assert.equal(manifestRes.manifest.display, 'standalone');
+  assert.equal(manifestRes.manifest.theme_color, '#163e2c');
+  assert.equal(manifestRes.iconStatuses.every((s: number) => s === 200), true);
+  assert(manifestRes.swText.includes('NetworkOnly'));
+  assert(manifestRes.swText.includes('supabase'));
+  assert(manifestRes.swText.includes('generativelanguage'));
+
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await page.locator('#pwa-offline-banner').waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  assert.equal(await page.locator('#pwa-offline-banner').count(), 0);
+
+  await page.evaluate(() => {
+    const ev = new Event('beforeinstallprompt', { cancelable: true }) as any;
+    ev.prompt = async () => {};
+    ev.userChoice = Promise.resolve({ outcome: 'dismissed', platform: 'web' });
+    window.dispatchEvent(ev);
+  });
+  await page.locator('#pwa-install-desktop-btn').waitFor();
+
   assert.deepEqual(pageErrors, []);
-  console.log('PASS: full-app E2E across all 13 screens, OCR modals, editable daily usage, direct stock adjustment, role matrix, and mobile navigation; 0 page errors.');
+  console.log('PASS: full-app E2E across all 13 screens, PWA manifest/SW/offline UX, OCR modals, editable daily usage, direct stock adjustment, role matrix, and mobile navigation; 0 page errors.');
 } catch (error) {
   console.error('Full-app E2E failure:', error);
   try {

@@ -21,9 +21,11 @@ import {
   Database,
   RefreshCw,
   Receipt,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PageId } from '../types';
+import { usePwaInstall } from './PwaManager';
 
 interface NavItemDef {
   id: PageId;
@@ -69,6 +71,14 @@ export function Navigation() {
   const [isDrawerOpen, setDrawerOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isSyncing, setIsSyncing] = useState(false);
+  const { canInstall, isInstalled, triggerInstall } = usePwaInstall();
+
+  const handleInstallApp = async () => {
+    const outcome = await triggerInstall();
+    if (outcome === 'accepted') {
+      showToast('Mess Register installed on your device.');
+    }
+  };
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
@@ -221,6 +231,18 @@ export function Navigation() {
               <span className="text-[9px] font-mono-fig uppercase tracking-wider font-bold shrink-0 ml-1">
                 {credentialSource === 'env' ? '.env' : credentialSource === 'custom' ? 'Custom' : 'Admin'}
               </span>
+            </button>
+          )}
+
+          {canInstall && !isInstalled && (
+            <button
+              type="button"
+              id="pwa-install-desktop-btn"
+              onClick={handleInstallApp}
+              className="w-full mb-2 px-2.5 py-1.5 text-[11px] font-semibold bg-[#e7f1ec] border border-[#cde0d6] text-[#163e2c] hover:bg-[#dcebe3] rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Download size={12} />
+              <span>Install App</span>
             </button>
           )}
 
@@ -479,6 +501,20 @@ export function Navigation() {
                     <span className="text-[9px] font-mono-fig uppercase tracking-wider font-bold">
                       {credentialSource === 'env' ? '.env' : credentialSource === 'custom' ? 'Custom' : 'Admin'}
                     </span>
+                  </button>
+                )}
+                {canInstall && !isInstalled && (
+                  <button
+                    type="button"
+                    id="pwa-install-mobile-btn"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      void handleInstallApp();
+                    }}
+                    className="w-full mb-2 px-2 py-2 text-xs font-semibold bg-[#e7f1ec] border border-[#cde0d6] text-[#163e2c] rounded flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Download size={13} />
+                    <span>Install App</span>
                   </button>
                 )}
                 <button
