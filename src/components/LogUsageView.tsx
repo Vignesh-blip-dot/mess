@@ -4,6 +4,7 @@ import { Camera, Save, RotateCcw, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
 import { ScanUsageModal } from './ScanUsageModal';
+import { getElementGenieOrigin, type GenieOrigin } from './GenieModal';
 import {
   draftToQuantity,
   formatMoney,
@@ -22,6 +23,7 @@ export function LogUsageView() {
   const [remarks, setRemarks] = useState('');
   const [scannedIds, setScannedIds] = useState<string[]>([]);
   const [scanOpen, setScanOpen] = useState(false);
+  const [scanOrigin, setScanOrigin] = useState<GenieOrigin | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const [search, setSearch] = useState('');
@@ -167,7 +169,10 @@ export function LogUsageView() {
             className="sheet-button primary"
             type="button"
             disabled={!hasStockEditAccess || submitting}
-            onClick={() => setScanOpen(true)}
+            onClick={(e) => {
+              setScanOrigin(getElementGenieOrigin(e.currentTarget));
+              setScanOpen(true);
+            }}
           >
             <Camera size={17} />
             Scan daily sheet
@@ -232,6 +237,7 @@ export function LogUsageView() {
         onClose={() => setScanOpen(false)}
         onApply={applyScan}
         ingredients={activeIngredients}
+        origin={scanOrigin}
       />
     </div>
   );

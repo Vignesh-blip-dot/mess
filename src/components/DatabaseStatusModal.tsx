@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { GenieModal } from './GenieModal';
 import {
   Database,
   CheckCircle2,
@@ -71,7 +71,7 @@ export function DatabaseStatusModal() {
   }, [isDatabaseModalOpen, profile?.role]);
 
   // Authorization check: ONLY admin (or unauthenticated user setting up DB) can view or interact with this modal
-  if (!isDatabaseModalOpen || (profile && profile.role !== 'admin')) return null;
+  const isModalVisible = isDatabaseModalOpen && (!profile || profile.role === 'admin');
 
   const handleSaveCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,14 +155,13 @@ VITE_SUPABASE_ANON_KEY=${customKey || 'your-anon-key-here'}`;
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#0d1612]/60 backdrop-blur-xs overflow-y-auto">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.96 }}
-        transition={{ duration: 0.2 }}
-        className="bg-white border border-[#e4e1d8] rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col my-auto overflow-hidden"
-      >
+    <GenieModal
+      isOpen={isModalVisible}
+      onClose={() => setDatabaseModalOpen(false)}
+      ariaLabel="Supabase Database Connection and Diagnostics"
+      backdropClassName="p-3 sm:p-4"
+      panelClassName="bg-white border border-[#e4e1d8] rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden"
+    >
         {/* Modal Header */}
         <div className="p-4 sm:p-5 border-b border-[#e4e1d8] flex items-center justify-between bg-white shrink-0">
           <div className="flex items-center gap-2.5">
@@ -438,7 +437,6 @@ VITE_SUPABASE_ANON_KEY=${customKey || 'your-anon-key-here'}`;
             Done
           </button>
         </div>
-      </motion.div>
-    </div>
+    </GenieModal>
   );
 }

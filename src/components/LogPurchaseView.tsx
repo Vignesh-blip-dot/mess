@@ -4,6 +4,7 @@ import { PlusCircle, Trash2, Plus, Sparkles, ScanText, RotateCcw } from 'lucide-
 import { useApp } from '../context/AppContext';
 import { SearchableIngredientSelect } from './SearchableIngredientSelect';
 import { ScanBillModal } from './ScanBillModal';
+import { getElementGenieOrigin, type GenieOrigin } from './GenieModal';
 import {
   ingredientUnits,
   isValidDate,
@@ -45,6 +46,7 @@ export function LogPurchaseView() {
   const [usageDate, setUsageDate] = useState(todayStr);
   const [vendor, setVendor] = useState('');
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
+  const [scanOrigin, setScanOrigin] = useState<GenieOrigin | null>(null);
   const [rows, setRows] = useState<PurchaseRow[]>([createEmptyRow()]);
 
   const hasUnsavedInput = rows.some(
@@ -293,7 +295,10 @@ export function LogPurchaseView() {
                 type="button"
                 id="scan-purchase-bill-btn"
                 disabled={isSubmitting || !hasStockEditAccess}
-                onClick={() => setIsScanModalOpen(true)}
+                onClick={(e) => {
+                  setScanOrigin(getElementGenieOrigin(e.currentTarget));
+                  setIsScanModalOpen(true);
+                }}
                 className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-xs font-semibold rounded-lg bg-[#163e2c] text-[#f7f9f7] hover:bg-[#0f2c1f] transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0 touch-manipulation disabled:opacity-40"
               >
                 <Sparkles size={14} className="text-[#a3e635]" />
@@ -507,6 +512,7 @@ export function LogPurchaseView() {
         onClose={() => setIsScanModalOpen(false)}
         onApply={handleApplyScannedBill}
         ingredients={groceryIngredients}
+        origin={scanOrigin}
       />
     </motion.div>
   );

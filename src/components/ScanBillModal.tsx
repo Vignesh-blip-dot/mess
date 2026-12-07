@@ -18,6 +18,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { Ingredient } from '../types';
+import { GenieModal, type GenieOrigin } from './GenieModal';
 import { ingredientUnits, toBaseQuantity } from '../lib/dailySheet';
 import {
   scanProvisionalBill,
@@ -43,6 +44,7 @@ interface ScanBillModalProps {
     }[];
   }) => boolean | void;
   ingredients: Ingredient[];
+  origin?: GenieOrigin | null;
 }
 
 export function ScanBillModal({
@@ -50,6 +52,7 @@ export function ScanBillModal({
   onClose,
   onApply,
   ingredients,
+  origin,
 }: ScanBillModalProps) {
   const [step, setStep] = useState<'upload' | 'scanning' | 'review'>('upload');
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -120,7 +123,7 @@ export function ScanBillModal({
     };
   }, [previewUrls]);
 
-  if (!isOpen) return null;
+  // Modal visibility & animation handled via <GenieModal> below
 
   const handleFilesSelect = (files: FileList | File[], append: boolean = false) => {
     const validFiles: File[] = [];
@@ -450,8 +453,14 @@ export function ScanBillModal({
     : items.filter((it) => (it.page || 1) === pageFilter);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0d1612]/60 p-2 sm:p-4 backdrop-blur-xs overscroll-contain">
-      <div className="bg-white border border-[#e4e1d8] rounded-2xl w-full max-w-full sm:max-w-3xl md:max-w-4xl h-[98vh] sm:h-auto max-h-[96vh] sm:max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <GenieModal
+      isOpen={isOpen}
+      onClose={onClose}
+      origin={origin}
+      ariaLabel="Scan Purchase Bill"
+      backdropClassName="p-2 sm:p-4"
+      panelClassName="bg-white border border-[#e4e1d8] rounded-2xl w-full max-w-full sm:max-w-3xl md:max-w-4xl h-[96vh] sm:h-auto max-h-[96vh] sm:max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+    >
         {/* Modal Header */}
         <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-[#e4e1d8] bg-white shrink-0">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
@@ -1217,7 +1226,6 @@ export function ScanBillModal({
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </GenieModal>
   );
 }

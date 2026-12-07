@@ -12,22 +12,43 @@ export function QuickActionModal() {
     hasFullEditAccess,
   } = useApp();
 
-  if (!isQuickActionOpen) return null;
-
   const handleSelect = (page: PageId) => {
     setQuickActionOpen(false);
     navigateTo(page);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/55 backdrop-blur-xs">
-      <motion.div
-        initial={{ y: '100%' }}
-        animate={{ y: 0 }}
-        exit={{ y: '100%' }}
-        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="bg-white border-t sm:border border-[#e4e1d8] rounded-t-2xl sm:rounded-2xl w-full max-w-md p-5 sm:p-6 space-y-4 shadow-2xl"
-      >
+    <AnimatePresence>
+      {isQuickActionOpen && (
+        <motion.div
+          key="quick-action-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { duration: 0.2 } }}
+          exit={{ opacity: 0, pointerEvents: 'none', transition: { duration: 0.18 } }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setQuickActionOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#0d1612]/56"
+        >
+          <motion.div
+            initial={{ y: 48, scaleX: 0.24, scaleY: 0.12, opacity: 0 }}
+            animate={{
+              y: [48, 8, 0],
+              scaleX: [0.24, 0.72, 1],
+              scaleY: [0.12, 0.96, 1],
+              opacity: [0, 0.98, 1],
+              transition: { duration: 0.38, times: [0, 0.45, 1], ease: [0.22, 1, 0.36, 1] },
+            }}
+            exit={{
+              y: [0, 12, 56],
+              scaleX: [1, 0.5, 0.16],
+              scaleY: [1, 0.85, 0.08],
+              opacity: [1, 0.9, 0],
+              transition: { duration: 0.24, times: [0, 0.4, 1], ease: [0.55, 0.06, 0.68, 0.19] },
+            }}
+            style={{ transformOrigin: '50% 95%', willChange: 'transform, opacity' }}
+            className="bg-white border-t sm:border border-[#e4e1d8] rounded-t-2xl sm:rounded-2xl w-full max-w-md p-5 sm:p-6 space-y-4 shadow-2xl"
+          >
         <div className="flex items-center justify-between pb-3 border-b border-[#ece9e1]">
           <div>
             <span className="font-mono-fig text-[10px] uppercase tracking-wider text-[#163e2c] font-bold block">
@@ -98,7 +119,9 @@ export function QuickActionModal() {
             </div>
           </button>
         </div>
-      </motion.div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

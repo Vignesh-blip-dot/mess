@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Ingredient } from '../types';
+import { getElementGenieOrigin, type GenieOrigin } from './GenieModal';
 import {
   buildSheetRows,
   UNTRACKED_SHEET_KEYS,
@@ -19,8 +20,8 @@ interface Props {
   quantities?: Record<string, number>;
   drafts?: Record<string, QuantityDraft>;
   onQuantityChange?: (id: string, value: QuantityDraft) => void;
-  onIngredientClick?: (ingredient: Ingredient) => void;
-  onMissingIngredient?: (item: SheetSlot) => void;
+  onIngredientClick?: (ingredient: Ingredient, origin?: GenieOrigin | null) => void;
+  onMissingIngredient?: (item: SheetSlot, origin?: GenieOrigin | null) => void;
   disabled?: boolean;
   errors?: Record<string, string>;
   highlightedIds?: string[];
@@ -136,7 +137,14 @@ export function IngredientSheet({
                         <button
                           type="button"
                           disabled={untracked || (ing ? !onIngredientClick : !onMissingIngredient)}
-                          onClick={() => ing ? onIngredientClick?.(ing) : onMissingIngredient?.(slot)}
+                          onClick={(e) => {
+                            const origin = getElementGenieOrigin(e.currentTarget);
+                            if (ing) {
+                              onIngredientClick?.(ing, origin);
+                            } else {
+                              onMissingIngredient?.(slot, origin);
+                            }
+                          }}
                           className="sheet-name"
                           title={ing?.name}
                         >

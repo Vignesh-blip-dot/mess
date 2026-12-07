@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sliders, AlertTriangle, Search, PackageMinus, PackagePlus, Scale } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { localDate, roundQuantity } from '../lib/dailySheet';
+import { GenieDialogOverlay } from './GenieModal';
 
 export function StockAdjustmentView() {
   const {
@@ -351,12 +352,14 @@ export function StockAdjustmentView() {
       </div>
 
       {/* Confirmation Modal */}
-      {showConfirmModal && selectedIng && (
-        <div className="fixed inset-0 bg-[#0d1612]/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <motion.div
-            initial={{ scale: 0.95, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="bg-white border border-[#e4e1d8] rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4"
+      <AnimatePresence>
+        {showConfirmModal && selectedIng && (
+          <GenieDialogOverlay
+            key="stock-adj-confirm"
+            ariaLabel="Stamp Ledger Confirmation"
+            backdropClassName="p-4"
+            panelClassName="bg-white border border-[#e4e1d8] rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-4"
+            onClose={() => setShowConfirmModal(false)}
           >
             <div className="flex items-center gap-2 text-[#111815]">
               <AlertTriangle size={22} className="text-[#942426]" />
@@ -403,9 +406,9 @@ export function StockAdjustmentView() {
                 Confirm &amp; Stamp
               </button>
             </div>
-          </motion.div>
-        </div>
-      )}
+          </GenieDialogOverlay>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }
