@@ -151,15 +151,15 @@ export function MonthlyReportView() {
       className="space-y-6"
     >
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#e5e0d5] pb-4 no-print">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#e4e1d8] pb-4 no-print">
         <div>
-          <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#193d2c] font-bold block mb-1">
+          <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#163e2c] font-bold block mb-1">
             Mess Committee &middot; Official Audit Statement
           </span>
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#131715]">
+          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#111815]">
             Monthly Report
           </h2>
-          <p className="text-sm text-[#59635e] mt-1">
+          <p className="text-sm text-[#55605b] mt-1">
             Ingredient usage, purchases, day-wise headcount, and per-head mess charge.
           </p>
         </div>
@@ -167,7 +167,7 @@ export function MonthlyReportView() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => window.print()}
-            className="px-3 py-2 text-xs font-semibold rounded-sm bg-white border border-[#e5e0d5] text-[#131715] hover:bg-[#ffffff] transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer"
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-white border border-[#e4e1d8] text-[#111815] hover:bg-[#f4f7f5] transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer"
           >
             <Printer size={14} />
             <span>Print / Save PDF</span>
@@ -176,8 +176,8 @@ export function MonthlyReportView() {
             <button
               id="finalize-report-btn"
               onClick={handleFinalize}
-              className={`px-3 py-2 text-xs font-semibold rounded-sm text-[#f7f9f7] transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer ${
-                isFinalized ? 'bg-[#193d2c] hover:bg-[#112a1f]' : 'bg-[#942426] hover:bg-[#942426]'
+              className={`px-3.5 py-2 text-xs font-semibold rounded-lg text-[#f7f9f7] transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer ${
+                isFinalized ? 'bg-[#163e2c] hover:bg-[#0f2c1f]' : 'bg-[#942426] hover:bg-[#7d1e20]'
               }`}
             >
               <Lock size={13} />
@@ -188,10 +188,10 @@ export function MonthlyReportView() {
       </div>
 
       {/* Month Selector Bar (No Print) */}
-      <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 flex items-center justify-between no-print shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+      <div className="bg-white border border-[#e4e1d8] rounded-xl p-4 flex items-center justify-between no-print shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
         <div className="flex items-center gap-2">
-          <Calendar size={18} className="text-[#193d2c]" />
-          <span className="text-xs font-semibold text-[#131715]">Choose Ledger Month:</span>
+          <Calendar size={18} className="text-[#163e2c]" />
+          <span className="text-xs font-semibold text-[#111815]">Choose Ledger Month:</span>
         </div>
         <input
           type="month"
@@ -199,32 +199,32 @@ export function MonthlyReportView() {
           value={selectedMonth}
           max={currentMonthStr}
           onChange={(e) => setSelectedMonth(e.target.value)}
-          className="px-3 py-1.5 text-xs font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+          className="px-3 py-1.5 text-xs font-mono-fig bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
         />
       </div>
 
       {/* Summary Page (Styled for print and screen) */}
-      <div className="report-page bg-white border border-[#e5e0d5] rounded-sm p-5 sm:p-6 shadow-[0_1px_3px_rgba(19,23,21,0.03)] space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#e5e0d5] pb-3">
+      <div className="report-page bg-white border border-[#e4e1d8] rounded-xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(17,24,21,0.04)] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#e4e1d8] pb-3">
           <div>
-            <span className="font-mono-fig text-xs font-bold uppercase tracking-widest text-[#193d2c]">
+            <span className="font-mono-fig text-xs font-bold uppercase tracking-widest text-[#163e2c]">
               {monthLabel}
             </span>
-            <h3 className="font-serif text-xl font-bold text-[#131715]">
+            <h3 className="font-serif text-xl font-bold text-[#111815]">
               Mess Expenditure Summary
             </h3>
           </div>
 
           <div>
             {isFinalized ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#e6f0ea] text-[#193d2c] border border-[#193d2c]/30">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#e7f1ec] text-[#163e2c] border border-[#163e2c]/25">
                 <CheckCircle size={13} />
                 <span>
                   Finalized on {finalizedInfo?.date} by {finalizedInfo?.user}
                 </span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#faeaea] text-[#942426] border border-[#942426]/30">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#faeaea] text-[#942426] border border-[#942426]/25">
                 <AlertCircle size={13} />
                 <span>Draft — Not Yet Finalized</span>
               </span>
@@ -234,43 +234,43 @@ export function MonthlyReportView() {
 
         {/* 5 Big Stat Boxes */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
-          <div className="bg-[#ffffff] border border-[#e5e0d5] p-3 rounded-sm">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
               Purchase Spend
             </span>
-            <span className="font-mono-fig text-lg font-bold text-[#131715] block">
+            <span className="font-mono-fig text-lg font-bold text-[#111815] block">
               {formatCurrency(totalPurchaseCost)}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] p-3 rounded-sm">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">Usage Cost</span>
-            <span className="font-mono-fig text-lg font-bold text-[#131715] block">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">Usage Cost</span>
+            <span className="font-mono-fig text-lg font-bold text-[#111815] block">
               {formatCurrency(totalUsageCost)}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] p-3 rounded-sm">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
               Total Expenditure
             </span>
-            <span className="font-mono-fig text-lg font-bold text-[#193d2c] block">
+            <span className="font-mono-fig text-lg font-bold text-[#163e2c] block">
               {formatCurrency(totalExpenditure)}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] p-3 rounded-sm">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">Person-Days</span>
-            <span className="font-mono-fig text-lg font-bold text-[#131715] block">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">Person-Days</span>
+            <span className="font-mono-fig text-lg font-bold text-[#111815] block">
               {totalPersonDays || '—'}
             </span>
           </div>
 
-          <div className="bg-[#e6f0ea] border border-[#193d2c]/30 p-3 rounded-sm col-span-2 sm:col-span-1">
-            <span className="text-[11px] text-[#193d2c] block font-bold mb-1 uppercase tracking-wide">
+          <div className="bg-[#e7f1ec] border border-[#163e2c]/25 p-3 rounded-lg col-span-2 sm:col-span-1">
+            <span className="text-[11px] text-[#163e2c] block font-bold mb-1 uppercase tracking-wide">
               Avg Cost Per Head
             </span>
-            <span className="font-mono-fig text-lg font-bold text-[#193d2c] block">
+            <span className="font-mono-fig text-lg font-bold text-[#163e2c] block">
               {avgCostPerHead != null ? formatCurrency(avgCostPerHead) : '—'}
             </span>
           </div>
@@ -278,38 +278,38 @@ export function MonthlyReportView() {
       </div>
 
       {/* Daily Breakdown Table */}
-      <div className="report-page bg-white border border-[#e5e0d5] rounded-sm p-5 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
-        <h3 className="font-serif text-base font-bold text-[#131715] mb-3 pb-2 border-b border-[#e5e0d5]">
+      <div className="report-page bg-white border border-[#e4e1d8] rounded-xl p-5 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
+        <h3 className="font-serif text-base font-bold text-[#111815] mb-3 pb-2 border-b border-[#e4e1d8]">
           Daily Attendance &amp; Cost Breakdown ({monthLabel})
         </h3>
         {dailyRows.length === 0 ? (
-          <div className="text-center py-8 text-xs text-[#59635e]">
+          <div className="text-center py-8 text-xs text-[#55605b]">
             No daily headcount or expenditure entries logged in {monthLabel}.
           </div>
         ) : (
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b-2 border-[#131715] font-bold text-[#59635e] uppercase tracking-wider">
-                  <th className="py-2 px-2.5">Date</th>
-                  <th className="py-2 px-2.5 text-right">Expenditure</th>
-                  <th className="py-2 px-2.5 text-right">Students</th>
-                  <th className="py-2 px-2.5 text-right">Guests</th>
-                  <th className="py-2 px-2.5 text-right">Total Diners</th>
-                  <th className="py-2 px-2.5 text-right">Cost / Head</th>
+                <tr className="bg-[#f6f6f3] border-y border-[#e4e1d8] font-bold text-[#55605b] uppercase tracking-wider">
+                  <th className="py-2.5 px-2.5">Date</th>
+                  <th className="py-2.5 px-2.5 text-right">Expenditure</th>
+                  <th className="py-2.5 px-2.5 text-right">Students</th>
+                  <th className="py-2.5 px-2.5 text-right">Guests</th>
+                  <th className="py-2.5 px-2.5 text-right">Total Diners</th>
+                  <th className="py-2.5 px-2.5 text-right">Cost / Head</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#e5e0d5] font-mono-fig">
+              <tbody className="divide-y divide-[#e4e1d8] font-mono-fig">
                 {dailyRows.map((r) => (
-                  <tr key={r.usage_date} className="hover:bg-[#193d2c]/5 transition-colors">
-                    <td className="py-2 px-2.5 text-[#59635e]">{r.usage_date}</td>
-                    <td className="py-2 px-2.5 text-right font-semibold text-[#131715]">
+                  <tr key={r.usage_date} className="hover:bg-[#163e2c]/5 transition-colors">
+                    <td className="py-2 px-2.5 text-[#55605b]">{r.usage_date}</td>
+                    <td className="py-2 px-2.5 text-right font-semibold text-[#111815]">
                       {formatCurrency(r.total_expenditure)}
                     </td>
                     <td className="py-2 px-2.5 text-right">{r.student_count ?? '—'}</td>
                     <td className="py-2 px-2.5 text-right">{r.guest_count ?? '—'}</td>
                     <td className="py-2 px-2.5 text-right font-medium">{r.total_people ?? '—'}</td>
-                    <td className="py-2 px-2.5 text-right font-bold text-[#193d2c]">
+                    <td className="py-2 px-2.5 text-right font-bold text-[#163e2c]">
                       {r.cost_per_head != null ? formatCurrency(r.cost_per_head) : '—'}
                     </td>
                   </tr>
@@ -343,31 +343,31 @@ export function MonthlyReportView() {
         date={monthLabel}
         quantities={quantities[sheetMetric]}
       />
-      <div className="report-page bg-white border border-[#e5e0d5] rounded-sm p-5">
-        <h3 className="font-semibold mb-3">Ingredient costs</h3>
+      <div className="report-page bg-white border border-[#e4e1d8] rounded-xl p-5 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
+        <h3 className="font-serif text-base font-bold text-[#111815] mb-3 pb-2 border-b border-[#e4e1d8]">Ingredient costs</h3>
         {legacyExpense > 0 && (
           <p className="sheet-notice mb-3">
             Includes {formatCurrency(legacyExpense)} in historical purchases whose quantities were
             not recorded.
           </p>
         )}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
+        <div className="overflow-x-auto custom-scrollbar">
+          <table className="w-full text-sm text-left border-collapse">
             <thead>
-              <tr className="border-b">
-                <th className="p-2">Ingredient</th>
-                <th className="p-2 text-right">Purchase cost</th>
-                <th className="p-2 text-right">Usage cost</th>
+              <tr className="bg-[#f6f6f3] border-y border-[#e4e1d8] text-xs font-bold text-[#55605b] uppercase tracking-wider">
+                <th className="py-2.5 px-3">Ingredient</th>
+                <th className="py-2.5 px-3 text-right">Purchase cost</th>
+                <th className="py-2.5 px-3 text-right">Usage cost</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-[#e4e1d8] font-mono-fig">
               {ingredientRows.map((r) => (
-                <tr key={r.id} className="border-b border-[#e5e0d5]">
-                  <td className="p-2">
+                <tr key={r.id} className="hover:bg-[#163e2c]/5 transition-colors">
+                  <td className="py-2.5 px-3 font-sans">
                     <IngredientNameDisplay name={r.name} nameTelugu={r.name_telugu} />
                   </td>
-                  <td className="p-2 text-right">{formatCurrency(r.purchasedCost)}</td>
-                  <td className="p-2 text-right">{formatCurrency(r.usedCost)}</td>
+                  <td className="py-2.5 px-3 text-right">{formatCurrency(r.purchasedCost)}</td>
+                  <td className="py-2.5 px-3 text-right">{formatCurrency(r.usedCost)}</td>
                 </tr>
               ))}
             </tbody>
@@ -376,30 +376,30 @@ export function MonthlyReportView() {
       </div>
 
       {/* Adjustments in this month */}
-      <div className="report-page bg-white border border-[#e5e0d5] rounded-sm p-5 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
-        <h3 className="font-serif text-base font-bold text-[#131715] mb-3 pb-2 border-b border-[#e5e0d5]">
+      <div className="report-page bg-white border border-[#e4e1d8] rounded-xl p-5 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
+        <h3 className="font-serif text-base font-bold text-[#111815] mb-3 pb-2 border-b border-[#e4e1d8]">
           Corrections &amp; Adjustments This Month
         </h3>
         {monthAdjustments.length === 0 ? (
-          <div className="text-center py-6 text-xs text-[#59635e]">
+          <div className="text-center py-6 text-xs text-[#55605b]">
             No inventory adjustments recorded in {monthLabel}.
           </div>
         ) : (
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b-2 border-[#131715] font-bold text-[#59635e] uppercase tracking-wider">
-                  <th className="py-2 px-2.5">Date</th>
-                  <th className="py-2 px-2.5">Ingredient</th>
-                  <th className="py-2 px-2.5 text-right">Adjustment Qty</th>
-                  <th className="py-2 px-2.5">Reason &amp; Stamp</th>
+                <tr className="bg-[#f6f6f3] border-y border-[#e4e1d8] font-bold text-[#55605b] uppercase tracking-wider">
+                  <th className="py-2.5 px-2.5">Date</th>
+                  <th className="py-2.5 px-2.5">Ingredient</th>
+                  <th className="py-2.5 px-2.5 text-right">Adjustment Qty</th>
+                  <th className="py-2.5 px-2.5">Reason &amp; Stamp</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#e5e0d5] font-mono-fig">
+              <tbody className="divide-y divide-[#e4e1d8] font-mono-fig">
                 {monthAdjustments.map((a) => (
-                  <tr key={a.id} className="hover:bg-[#193d2c]/5 transition-colors">
-                    <td className="py-2 px-2.5 text-[#59635e]">{a.usage_date}</td>
-                    <td className="py-2 px-2.5 font-sans font-medium text-[#131715]">
+                  <tr key={a.id} className="hover:bg-[#163e2c]/5 transition-colors">
+                    <td className="py-2 px-2.5 text-[#55605b]">{a.usage_date}</td>
+                    <td className="py-2 px-2.5 font-sans font-medium text-[#111815]">
                       <IngredientNameDisplay
                         name={a.ingredients?.name}
                         nameTelugu={
@@ -413,7 +413,7 @@ export function MonthlyReportView() {
                     </td>
                     <td className="py-2 px-2.5 font-sans">
                       <span className="ledger-stamp mr-1.5">ADJUSTMENT</span>
-                      <span className="text-[#131715]">{a.reason}</span>
+                      <span className="text-[#111815]">{a.reason}</span>
                     </td>
                   </tr>
                 ))}

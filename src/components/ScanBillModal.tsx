@@ -450,36 +450,36 @@ export function ScanBillModal({
     : items.filter((it) => (it.page || 1) === pageFilter);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs overscroll-contain">
-      <div className="bg-white border border-[#e5e0d5] rounded-sm w-full max-w-full sm:max-w-3xl md:max-w-4xl h-[98vh] sm:h-auto max-h-[96vh] sm:max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0d1612]/60 p-2 sm:p-4 backdrop-blur-xs overscroll-contain">
+      <div className="bg-white border border-[#e4e1d8] rounded-2xl w-full max-w-full sm:max-w-3xl md:max-w-4xl h-[98vh] sm:h-auto max-h-[96vh] sm:max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-[#e5e0d5] bg-white shrink-0">
+        <div className="flex items-center justify-between p-3.5 sm:p-5 border-b border-[#e4e1d8] bg-white shrink-0">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-            <div className="p-1.5 sm:p-2 rounded-sm bg-[#193d2c] text-[#f7f9f7] shrink-0">
+            <div className="p-1.5 sm:p-2 rounded-lg bg-[#163e2c] text-[#f7f9f7] shrink-0">
               <Sparkles size={16} className="text-[#a3e635]" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <h3 className="font-serif text-base sm:text-xl font-bold text-[#131715] truncate">
+                <h3 className="font-serif text-base sm:text-xl font-bold text-[#111815] truncate">
                   Scan Purchase Bill
                 </h3>
-                <span className="text-[9px] sm:text-[10px] font-mono-fig px-1.5 py-0.5 rounded bg-[#e6f0ea] text-[#193d2c] font-semibold border border-[#193d2c]/20">
+                <span className="text-[9px] sm:text-[10px] font-mono-fig px-2 py-0.5 rounded-md bg-[#e7f1ec] text-[#163e2c] font-semibold border border-[#163e2c]/20">
                   Gemini AI OCR
                 </span>
                 {scannedPagesCount > 1 && (
-                  <span className="text-[9px] sm:text-[10px] font-mono-fig px-1.5 py-0.5 rounded bg-[#f4f7f5] text-[#193d2c] font-bold border border-[#e5e0d5]">
+                  <span className="text-[9px] sm:text-[10px] font-mono-fig px-2 py-0.5 rounded-md bg-[#f4f7f5] text-[#163e2c] font-bold border border-[#e4e1d8]">
                     {scannedPagesCount} Pages
                   </span>
                 )}
               </div>
-              <p className="text-[11px] sm:text-xs text-[#59635e] truncate hidden sm:block">
+              <p className="text-[11px] sm:text-xs text-[#55605b] truncate hidden sm:block">
                 Extract line items, units, and tax-inclusive rates from single or multi-page wholesale invoices.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="text-[#59635e] hover:text-[#131715] p-1.5 rounded hover:bg-[#f4f7f5] transition-colors cursor-pointer shrink-0 touch-manipulation"
+            className="text-[#55605b] hover:text-[#111815] p-1.5 rounded-lg hover:bg-[#f4f7f5] transition-colors cursor-pointer shrink-0 touch-manipulation"
           >
             <X size={18} />
           </button>
@@ -489,7 +489,7 @@ export function ScanBillModal({
         <div className="p-4 sm:p-6 overflow-y-auto custom-scrollbar flex-1 space-y-4">
           {/* Error Banner */}
           {errorMessage && (
-            <div className="p-3 bg-[#faeaea] border border-[#942426]/30 rounded-sm text-xs text-[#942426] flex items-start gap-2">
+            <div className="p-3 bg-[#faeaea] border border-[#942426]/30 rounded-lg text-xs text-[#942426] flex items-start gap-2">
               <AlertCircle size={15} className="shrink-0 mt-0.5" />
               <div className="flex-1">{errorMessage}</div>
               <button
@@ -502,17 +502,17 @@ export function ScanBillModal({
           )}
 
           {/* API Key Configuration Drawer */}
-          <div className="bg-[#fafbf9] border border-[#e5e0d5] rounded-sm p-3 text-xs space-y-2">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] rounded-xl p-3.5 text-xs space-y-2">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 font-semibold text-[#131715]">
-                <Key size={13} className="text-[#193d2c]" />
+              <div className="flex items-center gap-1.5 font-semibold text-[#111815]">
+                <Key size={13} className="text-[#163e2c]" />
                 <span>Gemini API Key</span>
                 {apiKey ? (
-                  <span className="text-[10px] font-mono-fig text-[#193d2c] bg-[#e6f0ea] px-1.5 py-0.2 rounded border border-[#193d2c]/20">
+                  <span className="text-[10px] font-mono-fig text-[#163e2c] bg-[#e7f1ec] px-1.5 py-0.5 rounded-md border border-[#163e2c]/20">
                     Configured ({apiKey.slice(0, 7)}...{apiKey.slice(-4)})
                   </span>
                 ) : (
-                  <span className="text-[10px] font-mono-fig text-[#942426] bg-[#faeaea] px-1.5 py-0.2 rounded border border-[#942426]/20">
+                  <span className="text-[10px] font-mono-fig text-[#942426] bg-[#faeaea] px-1.5 py-0.5 rounded-md border border-[#942426]/20">
                     Missing
                   </span>
                 )}
@@ -520,15 +520,15 @@ export function ScanBillModal({
               <button
                 type="button"
                 onClick={() => setShowApiKeyInput(!showApiKeyInput)}
-                className="text-[11px] text-[#193d2c] hover:underline cursor-pointer font-medium"
+                className="text-[11px] text-[#163e2c] hover:underline cursor-pointer font-medium"
               >
                 {showApiKeyInput ? 'Hide' : apiKey ? 'Change Key' : 'Enter Key'}
               </button>
             </div>
 
             {showApiKeyInput && (
-              <div className="space-y-2 pt-1 border-t border-[#e5e0d5]">
-                <p className="text-[11px] text-[#59635e]">
+              <div className="space-y-2 pt-2 border-t border-[#e4e1d8]">
+                <p className="text-[11px] text-[#55605b]">
                   Gemini Flash Vision requires an active API key from Google AI Studio. Paste your new key below.
                 </p>
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -538,13 +538,13 @@ export function ScanBillModal({
                       placeholder="Paste your Gemini API key from Google AI Studio"
                       value={tempApiKey}
                       onChange={(e) => setTempApiKey(e.target.value)}
-                      className="w-full pl-2.5 pr-8 py-1.5 text-xs bg-white border border-[#e5e0d5] rounded-sm text-[#131715] font-mono-fig focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+                      className="w-full pl-2.5 pr-8 py-1.5 text-xs bg-white border border-[#d9d5cb] rounded-lg text-[#111815] font-mono-fig focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
                     />
                     {tempApiKey && (
                       <button
                         type="button"
                         onClick={() => setShowKeyPassword(!showKeyPassword)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#59635e] hover:text-[#131715] cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#55605b] hover:text-[#111815] cursor-pointer"
                         title={showKeyPassword ? 'Hide Key' : 'Show Key'}
                       >
                         {showKeyPassword ? <EyeOff size={13} /> : <Eye size={13} />}
@@ -555,7 +555,7 @@ export function ScanBillModal({
                     <button
                       type="button"
                       onClick={handleSaveApiKey}
-                      className="px-3 py-1.5 bg-[#193d2c] text-[#f7f9f7] rounded-sm font-semibold hover:bg-[#112a1f] transition-colors cursor-pointer text-xs"
+                      className="px-3 py-1.5 bg-[#163e2c] text-[#f7f9f7] rounded-lg font-semibold hover:bg-[#0f2c1f] transition-colors cursor-pointer text-xs"
                     >
                       Save Key
                     </button>
@@ -567,7 +567,7 @@ export function ScanBillModal({
                           setApiKey('');
                           setGeminiApiKey('');
                         }}
-                        className="px-2 py-1.5 bg-[#faeaea] border border-[#942426]/20 text-[#942426] hover:bg-[#f4dcdb] rounded-sm transition-colors text-xs cursor-pointer"
+                        className="px-2.5 py-1.5 bg-[#faeaea] border border-[#942426]/20 text-[#942426] hover:bg-[#f4dcdb] rounded-lg transition-colors text-xs cursor-pointer"
                         title="Clear current key"
                       >
                         Clear
@@ -577,7 +577,7 @@ export function ScanBillModal({
                       href="https://aistudio.google.com/app/apikey"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1.5 bg-white border border-[#e5e0d5] text-[#193d2c] hover:bg-[#f4f7f5] rounded-sm transition-colors text-xs flex items-center gap-1"
+                      className="px-2.5 py-1.5 bg-white border border-[#e4e1d8] text-[#163e2c] hover:bg-[#f4f7f5] rounded-lg transition-colors text-xs flex items-center gap-1"
                     >
                       <span>Get Free Key</span>
                       <ArrowRight size={10} />
@@ -623,17 +623,17 @@ export function ScanBillModal({
                     e.preventDefault();
                     if (e.dataTransfer.files) handleFilesSelect(e.dataTransfer.files);
                   }}
-                  className="border-2 border-dashed border-[#e5e0d5] hover:border-[#193d2c]/50 rounded-sm p-8 sm:p-10 text-center space-y-3 bg-[#fafbf9] transition-colors cursor-pointer"
+                  className="border-2 border-dashed border-[#d9d5cb] hover:border-[#163e2c]/50 rounded-xl p-8 sm:p-10 text-center space-y-3 bg-[#f8f7f4] transition-colors cursor-pointer"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <div className="mx-auto w-12 h-12 rounded-full bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
+                  <div className="mx-auto w-12 h-12 rounded-full bg-[#e7f1ec] text-[#163e2c] flex items-center justify-center">
                     <UploadCloud size={24} />
                   </div>
                   <div>
-                    <span className="font-semibold text-sm text-[#131715] block">
+                    <span className="font-semibold text-sm text-[#111815] block">
                       Click to upload or drag &amp; drop invoice
                     </span>
-                    <span className="text-xs text-[#59635e]">
+                    <span className="text-xs text-[#55605b]">
                       Select single or multiple pages (Page 1, Page 2) — JPG, PNG, WebP or PDF
                     </span>
                   </div>
@@ -644,7 +644,7 @@ export function ScanBillModal({
                         e.stopPropagation();
                         cameraInputRef.current?.click();
                       }}
-                      className="px-3 py-1.5 bg-white border border-[#193d2c]/40 text-[#193d2c] hover:bg-[#e6f0ea] rounded-sm text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                      className="px-3.5 py-1.5 bg-white border border-[#163e2c]/35 text-[#163e2c] hover:bg-[#e7f1ec] rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
                     >
                       <Camera size={13} />
                       <span>Take Photo with Camera</span>
@@ -1164,13 +1164,13 @@ export function ScanBillModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="p-3.5 sm:p-5 border-t border-[#e5e0d5] bg-white flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+        <div className="p-3.5 sm:p-5 border-t border-[#e4e1d8] bg-white flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
           <div className="w-full sm:w-auto">
             {step === 'review' && (
               <button
                 type="button"
                 onClick={() => setStep('upload')}
-                className="w-full sm:w-auto text-xs text-[#59635e] hover:text-[#131715] cursor-pointer flex items-center justify-center sm:justify-start gap-1 font-medium py-1 touch-manipulation"
+                className="w-full sm:w-auto text-xs text-[#55605b] hover:text-[#111815] cursor-pointer flex items-center justify-center sm:justify-start gap-1 font-medium py-1 touch-manipulation"
               >
                 &larr; Rescan Invoice
               </button>
@@ -1181,7 +1181,7 @@ export function ScanBillModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 sm:flex-none px-3.5 py-2.5 sm:py-2 text-xs border border-[#e5e0d5] rounded-sm text-[#59635e] hover:text-[#131715] bg-white transition-colors cursor-pointer text-center touch-manipulation"
+              className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-xs font-medium border border-[#e4e1d8] rounded-lg text-[#55605b] hover:text-[#111815] hover:bg-[#f4f7f5] bg-white transition-colors cursor-pointer text-center touch-manipulation"
             >
               Cancel
             </button>
@@ -1191,7 +1191,7 @@ export function ScanBillModal({
                 type="button"
                 onClick={handleStartScan}
                 disabled={selectedFiles.length === 0 || cooldownSeconds > 0}
-                className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-xs font-semibold rounded-sm bg-[#193d2c] text-[#f7f9f7] hover:bg-[#112a1f] transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer shadow-xs touch-manipulation"
+                className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-xs font-semibold rounded-lg bg-[#163e2c] text-[#f7f9f7] hover:bg-[#0f2c1f] transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer shadow-xs touch-manipulation"
               >
                 <Sparkles size={13} className="text-[#a3e635]" />
                 <span>
@@ -1209,7 +1209,7 @@ export function ScanBillModal({
                 type="button"
                 onClick={handleApplyToForm}
                 disabled={items.length === 0}
-                className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-xs font-semibold rounded-sm bg-[#193d2c] text-[#f7f9f7] hover:bg-[#112a1f] transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer shadow-xs touch-manipulation"
+                className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 text-xs font-semibold rounded-lg bg-[#163e2c] text-[#f7f9f7] hover:bg-[#0f2c1f] transition-all flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer shadow-xs touch-manipulation"
               >
                 <CheckCircle2 size={14} className="text-[#a3e635]" />
                 <span>Apply to Purchase Form ({items.length})</span>

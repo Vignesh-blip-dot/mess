@@ -68,7 +68,7 @@ function MainAppShell() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f7f4] text-[#131715] flex flex-col lg:flex-row antialiased">
+    <div className="min-h-screen bg-[#f6f6f3] text-[#111815] flex flex-col lg:flex-row antialiased">
       {/* Navigation (Desktop rail + Mobile top header & bottom nav) */}
       <Navigation />
 
@@ -81,7 +81,7 @@ function MainAppShell() {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 px-4 py-5 sm:px-8 sm:py-8 pb-28 lg:pb-12 max-w-[1480px] w-full mx-auto">
+        <main className="flex-1 px-4 py-5 sm:px-8 sm:py-7 pb-28 lg:pb-12 max-w-[1480px] w-full mx-auto">
           <AnimatePresence mode="wait">
             {renderActiveView()}
           </AnimatePresence>

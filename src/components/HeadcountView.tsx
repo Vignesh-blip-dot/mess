@@ -67,23 +67,23 @@ export function HeadcountView() {
       className="max-w-3xl mx-auto space-y-6"
     >
       {/* Header */}
-      <div className="border-b border-[#e5e0d5] pb-4">
-        <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#193d2c] font-bold block mb-1">
+      <div className="border-b border-[#e4e1d8] pb-4">
+        <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#163e2c] font-bold block mb-1">
           Mess Hall &middot; Attendance Roster
         </span>
-        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#131715]">
+        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#111815]">
           Daily Headcount
         </h2>
-        <p className="text-sm text-[#59635e] mt-1">
+        <p className="text-sm text-[#55605b] mt-1">
           Students (entered by the hostel incharge) + guests (entered by on-duty coordinators) together divide that day’s total expenditure into an accurate per-head meal charge.
         </p>
       </div>
 
       {/* Date selector */}
-      <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 flex items-center justify-between shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+      <div className="bg-white border border-[#e4e1d8] rounded-xl p-4 flex items-center justify-between shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
         <div className="flex items-center gap-2">
-          <Calendar size={18} className="text-[#193d2c]" />
-          <label htmlFor="hc-date" className="text-xs font-semibold text-[#131715]">
+          <Calendar size={18} className="text-[#163e2c]" />
+          <label htmlFor="hc-date" className="text-xs font-semibold text-[#111815]">
             Select Attendance Date:
           </label>
         </div>
@@ -93,57 +93,57 @@ export function HeadcountView() {
           value={date}
           max={todayStr}
           onChange={(e) => handleDateChange(e.target.value)}
-          className="px-3 py-1.5 text-xs font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+          className="px-3 py-1.5 text-xs font-mono-fig bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
         />
       </div>
 
       {/* Headcount Summary Box */}
-      <div className="bg-white border border-[#e5e0d5] rounded-sm p-5 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
-        <h3 className="font-serif text-base font-bold text-[#131715] mb-3 pb-2 border-b border-[#e5e0d5]">
+      <div className="bg-white border border-[#e4e1d8] rounded-xl p-5 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
+        <h3 className="font-serif text-base font-bold text-[#111815] mb-3 pb-2 border-b border-[#e4e1d8]">
           Attendance &amp; Per-Head Metrics for {date}
         </h3>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <div className="bg-[#ffffff] border border-[#e5e0d5] p-3 rounded-sm">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">Total Expenditure</span>
-            <span className="font-mono-fig text-xl font-bold text-[#131715] block">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">Total Expenditure</span>
+            <span className="font-mono-fig text-xl font-bold text-[#111815] block">
               {formatCurrency(summary.total_expenditure)}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] p-3 rounded-sm">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">Students Ate</span>
-            <span className="font-mono-fig text-xl font-semibold text-[#131715] block">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">Students Ate</span>
+            <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
               {summary.student_count ?? '—'}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] p-3 rounded-sm">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">Guests Ate</span>
-            <span className="font-mono-fig text-xl font-semibold text-[#131715] block">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">Guests Ate</span>
+            <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
               {summary.guest_count ?? '—'}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] p-3 rounded-sm">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">Total Diners</span>
-            <span className="font-mono-fig text-xl font-semibold text-[#131715] block">
+          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">Total Diners</span>
+            <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
               {summary.total_people ?? '—'}
             </span>
           </div>
 
-          <div className="bg-[#e6f0ea] border border-[#193d2c]/30 p-3 rounded-sm col-span-2 sm:col-span-1">
-            <span className="text-[11px] text-[#193d2c] block font-bold mb-1 uppercase tracking-wide">
+          <div className="bg-[#e7f1ec] border border-[#163e2c]/25 p-3 rounded-lg col-span-2 sm:col-span-1">
+            <span className="text-[11px] text-[#163e2c] block font-bold mb-1 uppercase tracking-wide">
               Cost Per Head
             </span>
-            <span className="font-mono-fig text-xl font-bold text-[#193d2c] block">
+            <span className="font-mono-fig text-xl font-bold text-[#163e2c] block">
               {summary.cost_per_head != null ? formatCurrency(summary.cost_per_head) : '—'}
             </span>
           </div>
         </div>
 
         {summary.total_people == null && (
-          <p className="text-xs text-[#59635e] mt-3">
+          <p className="text-xs text-[#55605b] mt-3">
             No headcount entered for this day yet — cost per head stays blank until student and/or guest count is recorded.
           </p>
         )}
@@ -152,21 +152,21 @@ export function HeadcountView() {
       {/* Role-Specific Entry Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Student Count Entry (Incharge or Admin) */}
-        <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 space-y-3 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+        <div className="bg-white border border-[#e4e1d8] rounded-xl p-5 space-y-3 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
           <div>
-            <span className="font-mono-fig text-[10px] text-[#193d2c] font-bold uppercase tracking-wider block">
+            <span className="font-mono-fig text-[10px] text-[#163e2c] font-bold uppercase tracking-wider block">
               Hostel Incharge Privilege
             </span>
-            <h4 className="font-serif text-base font-bold text-[#131715]">
+            <h4 className="font-serif text-base font-bold text-[#111815]">
               Students Attendance
             </h4>
-            <p className="text-xs text-[#59635e] mt-0.5">
+            <p className="text-xs text-[#55605b] mt-0.5">
               Official biometric / turnstile student meal attendance count.
             </p>
           </div>
 
           {canSetStudents ? (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <input
                 type="number"
                 id="hc-student-input"
@@ -175,39 +175,39 @@ export function HeadcountView() {
                 placeholder="Number of students..."
                 value={studentInput}
                 onChange={(e) => setStudentInput(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+                className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
               />
               <button
                 onClick={handleSaveStudents}
-                className="w-full py-2 px-3 text-xs font-semibold rounded-sm bg-[#193d2c] text-[#f7f9f7] hover:bg-[#112a1f] active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                className="w-full py-2.5 px-3 text-xs font-semibold rounded-lg bg-[#163e2c] text-[#f7f9f7] hover:bg-[#0f2c1f] active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <Check size={14} />
                 <span>Save Student Count</span>
               </button>
             </div>
           ) : (
-            <div className="p-3 bg-[#ffffff] border border-[#e5e0d5]/60 rounded-sm text-xs text-[#59635e]">
+            <div className="p-3 bg-[#f8f7f4] border border-[#e4e1d8] rounded-lg text-xs text-[#55605b]">
               View only: Student attendance must be updated by the Hostel Incharge.
             </div>
           )}
         </div>
 
         {/* Guest Count Entry (Coordinator or Admin) */}
-        <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 space-y-3 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+        <div className="bg-white border border-[#e4e1d8] rounded-xl p-5 space-y-3 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
           <div>
-            <span className="font-mono-fig text-[10px] text-[#193d2c] font-bold uppercase tracking-wider block">
+            <span className="font-mono-fig text-[10px] text-[#163e2c] font-bold uppercase tracking-wider block">
               Mess Coordinator Privilege
             </span>
-            <h4 className="font-serif text-base font-bold text-[#131715]">
+            <h4 className="font-serif text-base font-bold text-[#111815]">
               Guest / Visitor Meals
             </h4>
-            <p className="text-xs text-[#59635e] mt-0.5">
+            <p className="text-xs text-[#55605b] mt-0.5">
               Day scholars, visitors, parents, or faculty guest meal coupons.
             </p>
           </div>
 
           {canSetGuests ? (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <input
                 type="number"
                 id="hc-guest-input"
@@ -216,18 +216,18 @@ export function HeadcountView() {
                 placeholder="Number of guest meals..."
                 value={guestInput}
                 onChange={(e) => setGuestInput(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+                className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
               />
               <button
                 onClick={handleSaveGuests}
-                className="w-full py-2 px-3 text-xs font-semibold rounded-sm bg-[#193d2c] text-[#f7f9f7] hover:bg-[#112a1f] active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                className="w-full py-2.5 px-3 text-xs font-semibold rounded-lg bg-[#163e2c] text-[#f7f9f7] hover:bg-[#0f2c1f] active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <Check size={14} />
                 <span>Save Guest Count</span>
               </button>
             </div>
           ) : (
-            <div className="p-3 bg-[#ffffff] border border-[#e5e0d5]/60 rounded-sm text-xs text-[#59635e]">
+            <div className="p-3 bg-[#f8f7f4] border border-[#e4e1d8] rounded-lg text-xs text-[#55605b]">
               View only: Guest coupons are entered by on-duty mess coordinators.
             </div>
           )}

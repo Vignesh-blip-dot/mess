@@ -112,27 +112,27 @@ export function Navigation() {
       {/* ================= DESKTOP SIDEBAR RAIL ================= */}
       <aside
         id="desktop-sidebar"
-        className="hidden lg:flex w-64 flex-col shrink-0 border-r border-[#e5e0d5] bg-[#ffffff] sticky top-0 h-screen z-20 shadow-[1px_0_4px_rgba(19,23,21,0.02)]"
+        className="hidden lg:flex w-[264px] flex-col shrink-0 border-r border-[#e4e1d8] bg-[#ffffff] sticky top-0 h-screen z-20 shadow-[1px_0_12px_rgba(17,24,21,0.03)]"
       >
         {/* Brand Header */}
-        <div className="p-5 border-b border-[#e5e0d5] bg-[#ffffff]">
-          <div className="flex items-center gap-2.5 mb-1.5">
-            <div className="w-8 h-8 rounded-sm bg-[#193d2c] text-[#f7f9f7] flex items-center justify-center shadow-xs">
-              <BookOpen size={17} />
+        <div className="p-5 border-b border-[#ece9e1] bg-[#ffffff]">
+          <div className="flex items-center gap-3 mb-2.5">
+            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[#163e2c] to-[#235d42] text-[#f7f9f7] flex items-center justify-center shadow-xs">
+              <BookOpen size={18} />
             </div>
             <div>
-              <span className="font-mono-fig text-[10px] uppercase tracking-wider text-[#193d2c] font-bold block leading-tight">
-                Hostel Mess Ledger
+              <span className="font-mono-fig text-[10px] uppercase tracking-widest text-[#163e2c] font-bold block leading-tight">
+                Hostel Ledger
               </span>
-              <h1 className="font-serif text-lg font-bold text-[#131715] leading-tight">
+              <h1 className="font-serif text-[17px] font-bold text-[#111815] leading-tight">
                 Mess Register
               </h1>
             </div>
           </div>
-          <div className="text-[11px] text-[#59635e] flex items-center gap-1.5 mt-2 bg-[#ffffff] border border-[#e5e0d5]/60 px-2.5 py-1 rounded-sm">
-            <Clock size={12} className="text-[#193d2c]" />
+          <div className="text-[11px] text-[#55605b] flex items-center gap-1.5 mt-2.5 bg-[#f6f6f3] border border-[#e4e1d8] px-2.5 py-1.5 rounded-lg">
+            <Clock size={12} className="text-[#163e2c]" />
             <span className="font-mono-fig">{formattedDate}</span>
-            <span className="font-mono-fig text-[#193d2c] font-semibold ml-auto">{formattedTime}</span>
+            <span className="font-mono-fig text-[#163e2c] font-semibold ml-auto">{formattedTime}</span>
           </div>
         </div>
 
@@ -146,29 +146,29 @@ export function Navigation() {
                 key={item.id}
                 id={`nav-btn-${item.id}`}
                 onClick={() => navigateTo(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-sm text-[13.5px] font-medium transition-all text-left group ${
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] transition-all text-left group cursor-pointer ${
                   isActive
-                    ? 'bg-[#193d2c] text-[#f7f9f7] shadow-xs font-semibold'
-                    : 'text-[#131715] hover:bg-[#193d2c]/5 active:bg-[#e5e0d5]/50'
+                    ? 'bg-[#163e2c] text-[#ffffff] shadow-xs font-semibold'
+                    : 'text-[#2b3631] font-medium hover:bg-[#f2f5f3] hover:text-[#111815]'
                 }`}
               >
                 <div className="flex items-center justify-between w-full min-w-0">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Icon
                       size={16}
-                      className={isActive ? 'text-[#f7f9f7]' : 'text-[#59635e] group-hover:text-[#131715]'}
+                      className={isActive ? 'text-[#a3d8be]' : 'text-[#5b6761] group-hover:text-[#163e2c]'}
                     />
                     <span className="truncate">{item.label}</span>
                   </div>
                   {item.badge && (
-                    <span className={`text-[10px] px-1.5 py-0.5 rounded-sm font-bold ${isActive ? 'bg-[#f7f9f7] text-[#193d2c]' : 'bg-[#942426] text-white'}`}>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${isActive ? 'bg-[#f7f9f7] text-[#163e2c]' : 'bg-[#942426] text-white'}`}>
                       {item.badge}
                     </span>
                   )}
                   {isActive && !item.badge && (
                     <motion.div
                       layoutId="active-pill-dot"
-                      className="w-1.5 h-1.5 rounded-full bg-[#f7f9f7]"
+                      className="w-1.5 h-1.5 rounded-full bg-[#a3d8be]"
                       transition={{ type: 'spring', stiffness: 380, damping: 30 }}
                     />
                   )}
@@ -179,18 +179,23 @@ export function Navigation() {
         </nav>
 
         {/* Bottom User Profile card */}
-        <div className="p-3.5 border-t border-[#e5e0d5] bg-[#ffffff]">
-          <div className="flex items-start justify-between gap-2 mb-2.5">
-            <div className="min-w-0">
-              <span className="text-xs font-bold text-[#131715] block truncate">
-                {profile ? profile.name : 'Guest Reader'}
-              </span>
-              <span className="text-[11px] text-[#59635e] block leading-tight truncate">
-                {roleLabel}
-              </span>
+        <div className="p-3.5 border-t border-[#ece9e1] bg-[#fafaf8]">
+          <div className="flex items-center justify-between gap-2.5 mb-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-[#e7f1ec] text-[#163e2c] border border-[#cde0d6] flex items-center justify-center text-xs font-bold shrink-0">
+                {(profile?.name || 'G').slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <span className="text-xs font-semibold text-[#111815] block truncate">
+                  {profile ? profile.name : 'Guest Reader'}
+                </span>
+                <span className="text-[11px] text-[#55605b] block leading-tight truncate">
+                  {roleLabel}
+                </span>
+              </div>
             </div>
             {accessLevel === 'grace' && (
-              <span className="text-[9px] font-mono-fig px-1.5 py-0.5 rounded bg-[#faf3e8] text-[#9e743a] border border-[#e7d5b8] font-bold uppercase">
+              <span className="text-[9px] font-mono-fig px-1.5 py-0.5 rounded-md bg-[#faf3e8] text-[#9a6e32] border border-[#e7d5b8] font-bold uppercase">
                 Grace
               </span>
             )}
@@ -200,15 +205,15 @@ export function Navigation() {
             <button
               type="button"
               onClick={() => setDatabaseModalOpen(true)}
-              className={`w-full mb-2 px-2 py-1.5 text-[11px] font-medium border rounded-sm flex items-center justify-between transition-colors cursor-pointer ${
+              className={`w-full mb-2 px-2.5 py-1.5 text-[11px] font-medium border rounded-lg flex items-center justify-between transition-colors cursor-pointer ${
                 credentialSource === 'fallback'
                   ? 'bg-[#faeaea] border-[#f0c2c2] text-[#942426] hover:bg-[#f6dcdc]'
-                  : 'bg-[#ffffff] border-[#e5e0d5] text-[#193d2c] hover:bg-[#e6f0ea]'
+                  : 'bg-[#ffffff] border-[#e4e1d8] text-[#163e2c] hover:bg-[#e7f1ec]'
               }`}
               title="Click to check Supabase connection & diagnostics (Admin only)"
             >
               <div className="flex items-center gap-1.5 min-w-0 truncate">
-                <Database size={12} className={credentialSource === 'fallback' ? 'text-[#942426]' : 'text-[#193d2c]'} />
+                <Database size={12} className={credentialSource === 'fallback' ? 'text-[#942426]' : 'text-[#163e2c]'} />
                 <span className="truncate">
                   {credentialSource === 'fallback' ? 'Default DB (Setup)' : 'Database Status'}
                 </span>
@@ -219,38 +224,40 @@ export function Navigation() {
             </button>
           )}
 
-          <button
-            onClick={handleSync}
-            disabled={isSyncing}
-            className="w-full mb-2 px-2 py-1.5 text-xs font-medium bg-[#ffffff] border border-[#e5e0d5] hover:bg-[#e6f0ea] text-[#193d2c] rounded-sm flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
-            title="Sync data with database"
-          >
-            <RefreshCw size={13} className={isSyncing ? 'animate-spin' : ''} />
-            <span>{isSyncing ? 'Syncing...' : 'Sync Data'}</span>
-          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              onClick={handleSync}
+              disabled={isSyncing}
+              className="px-2 py-1.5 text-[11.5px] font-semibold bg-[#ffffff] border border-[#e4e1d8] hover:bg-[#e7f1ec] hover:border-[#b8d3c4] text-[#163e2c] rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              title="Sync data with database"
+            >
+              <RefreshCw size={12} className={isSyncing ? 'animate-spin' : ''} />
+              <span>{isSyncing ? 'Syncing…' : 'Sync Data'}</span>
+            </button>
 
-          <button
-            id="signout-desktop-btn"
-            onClick={signOut}
-            className="w-full px-2 py-1.5 text-xs font-medium bg-[#ffffff] border border-[#e5e0d5] hover:bg-[#faeaea] hover:text-[#942426] text-[#59635e] rounded-sm flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-            title="Sign out of register"
-          >
-            <LogOut size={13} />
-            <span>Sign Out</span>
-          </button>
+            <button
+              id="signout-desktop-btn"
+              onClick={signOut}
+              className="px-2 py-1.5 text-[11.5px] font-semibold bg-[#ffffff] border border-[#e4e1d8] hover:bg-[#faeaea] hover:text-[#942426] hover:border-[#e6b8b9] text-[#55605b] rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              title="Sign out of register"
+            >
+              <LogOut size={12} />
+              <span>Sign Out</span>
+            </button>
+          </div>
         </div>
       </aside>
 
       {/* ================= MOBILE STICKY TOP HEADER ================= */}
       <header
         id="mobile-top-header"
-        className="lg:hidden sticky top-0 z-30 bg-[#ffffff]/95 backdrop-blur-md border-b border-[#e5e0d5] px-4 py-2.5 flex items-center justify-between shadow-[0_1px_3px_rgba(19,23,21,0.03)]"
+        className="lg:hidden sticky top-0 z-30 bg-[#ffffff]/95 backdrop-blur-md border-b border-[#e4e1d8] px-4 py-2.5 flex items-center justify-between shadow-[0_1px_4px_rgba(17,24,21,0.04)]"
       >
         <div className="flex items-center gap-2.5">
           <button
             id="mobile-menu-toggle-btn"
             onClick={() => setDrawerOpen(true)}
-            className="w-10 h-10 -ml-1 rounded flex items-center justify-center text-[#131715] active:bg-[#ffffff] transition-colors"
+            className="w-10 h-10 -ml-1 rounded-lg flex items-center justify-center text-[#111815] active:bg-[#f2f5f3] transition-colors"
             aria-label="Open navigation drawer"
           >
             <Menu size={20} />
@@ -259,10 +266,10 @@ export function Navigation() {
             onClick={() => navigateTo('dashboard')}
             className="cursor-pointer"
           >
-            <span className="font-mono-fig text-[9px] uppercase tracking-wider text-[#193d2c] font-bold block leading-none">
+            <span className="font-mono-fig text-[9px] uppercase tracking-widest text-[#163e2c] font-bold block leading-none">
               Hostel Ledger
             </span>
-            <span className="font-serif text-base font-bold text-[#131715] leading-tight block">
+            <span className="font-serif text-base font-bold text-[#111815] leading-tight block">
               Mess Register
             </span>
           </div>
@@ -272,7 +279,7 @@ export function Navigation() {
           <button
             id="mobile-signout-btn"
             onClick={signOut}
-            className="flex items-center gap-1 text-xs bg-[#ffffff] border border-[#e5e0d5] px-2.5 py-1.5 rounded-full text-[#131715] font-medium active:bg-[#e5e0d5]"
+            className="flex items-center gap-1.5 text-xs bg-[#fafaf8] border border-[#e4e1d8] px-2.5 py-1.5 rounded-full text-[#111815] font-medium active:bg-[#e7f1ec]"
             title="Sign out of register"
           >
             <LogOut size={13} className="text-[#942426]" />
@@ -420,10 +427,10 @@ export function Navigation() {
                         navigateTo(item.id);
                         setDrawerOpen(false);
                       }}
-                      className={`w-full flex items-center gap-3 px-3 py-3 rounded text-sm transition-colors text-left ${
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors text-left ${
                         isActive
-                          ? 'bg-[#193d2c] text-[#f7f9f7] font-semibold'
-                          : 'text-[#131715] active:bg-[#ffffff]'
+                          ? 'bg-[#163e2c] text-[#f7f9f7] font-semibold'
+                          : 'text-[#111815] active:bg-[#f2f5f3]'
                       }`}
                     >
                       <div className="flex items-center justify-between w-full min-w-0">

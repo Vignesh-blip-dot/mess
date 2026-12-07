@@ -94,20 +94,20 @@ export function SearchableIngredientSelect({
         type="button"
         id={id}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full px-3 py-2 text-sm bg-white border rounded-sm text-left transition-all flex items-center justify-between gap-2 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#193d2c] touch-manipulation ${
+        className={`w-full px-3 py-2 text-sm bg-white border rounded-lg text-left transition-all flex items-center justify-between gap-2 cursor-pointer focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 touch-manipulation ${
           isError
             ? 'border-[#942426]/50 bg-[#faeaea]/20'
             : isOpen
-            ? 'border-[#193d2c] ring-1 ring-[#193d2c]'
-            : 'border-[#e5e0d5] hover:border-[#193d2c]'
+            ? 'border-[#163e2c] ring-2 ring-[#163e2c]/15'
+            : 'border-[#d9d5cb] hover:border-[#163e2c]'
         }`}
       >
         <div className="flex-1 min-w-0">
           {selectedIngredient ? (
             <div className="flex items-baseline flex-wrap gap-x-1.5 truncate">
-              <span className="font-semibold text-[#131715]">{selectedIngredient.name}</span>
+              <span className="font-semibold text-[#111815]">{selectedIngredient.name}</span>
               {selectedIngredient.name_telugu && (
-                <span className="text-xs text-[#59635e]">
+                <span className="text-xs text-[#55605b]">
                   ({selectedIngredient.name_telugu})
                 </span>
               )}
@@ -124,7 +124,7 @@ export function SearchableIngredientSelect({
           {selectedIngredient && (
             <span
               onClick={handleClear}
-              className="p-0.5 hover:text-[#942426] hover:bg-[#faeaea] rounded-xs transition-colors cursor-pointer"
+              className="p-0.5 hover:text-[#942426] hover:bg-[#faeaea] rounded-md transition-colors cursor-pointer"
               title="Clear selection"
             >
               <X size={14} />
@@ -132,17 +132,17 @@ export function SearchableIngredientSelect({
           )}
           <ChevronDown
             size={15}
-            className={`transition-transform duration-200 ${isOpen ? 'rotate-180 text-[#193d2c]' : ''}`}
+            className={`transition-transform duration-200 ${isOpen ? 'rotate-180 text-[#163e2c]' : ''}`}
           />
         </div>
       </button>
 
       {/* Dropdown with search bar */}
       {isOpen && (
-        <div className="absolute top-full left-0 right-0 z-50 mt-1 bg-white border border-[#e5e0d5] rounded-sm shadow-xl overflow-hidden max-h-72 flex flex-col animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute top-full left-0 right-0 z-50 mt-1.5 bg-white border border-[#e4e1d8] rounded-xl shadow-xl overflow-hidden max-h-72 flex flex-col animate-in fade-in zoom-in-95 duration-100">
           {/* Search bar input */}
-          <div className="p-2 border-b border-[#e5e0d5] bg-[#fbfaf7] sticky top-0 z-10 flex items-center gap-2">
-            <Search size={15} className="text-[#59635e] shrink-0" />
+          <div className="p-2.5 border-b border-[#e4e1d8] bg-[#f8f7f4] sticky top-0 z-10 flex items-center gap-2">
+            <Search size={15} className="text-[#55605b] shrink-0" />
             <input
               ref={inputRef}
               type="text"
@@ -159,13 +159,13 @@ export function SearchableIngredientSelect({
                 }
               }}
               placeholder="Search by English or Telugu name..."
-              className="w-full text-xs bg-transparent border-0 text-[#131715] placeholder-[#8b948f] focus:outline-none"
+              className="w-full text-xs bg-transparent border-0 text-[#111815] placeholder-[#8b948f] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="text-[#8b948f] hover:text-[#131715] p-0.5 cursor-pointer"
+                className="text-[#8b948f] hover:text-[#111815] p-0.5 cursor-pointer"
               >
                 <X size={13} />
               </button>
@@ -175,8 +175,8 @@ export function SearchableIngredientSelect({
           {/* Filtered ingredient list */}
           <div className="overflow-y-auto max-h-56 divide-y divide-[#f0ece3] custom-scrollbar">
             {filtered.length === 0 ? (
-              <div className="py-6 px-4 text-center text-xs text-[#59635e]">
-                No ingredients found matching <span className="font-semibold text-[#131715]">"{searchQuery}"</span>
+              <div className="py-6 px-4 text-center text-xs text-[#55605b]">
+                No ingredients found matching <span className="font-semibold text-[#111815]">"{searchQuery}"</span>
               </div>
             ) : (
               filtered.map((item) => {
@@ -188,18 +188,18 @@ export function SearchableIngredientSelect({
                     onClick={() => handleSelect(item.ingredient_id)}
                     className={`w-full px-3 py-2.5 sm:py-2 text-left text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer touch-manipulation ${
                       isSelected
-                        ? 'bg-[#e6f0ea] text-[#193d2c] font-medium'
-                        : 'hover:bg-[#193d2c]/5 text-[#131715]'
+                        ? 'bg-[#e7f1ec] text-[#163e2c] font-medium'
+                        : 'hover:bg-[#163e2c]/5 text-[#111815]'
                     }`}
                   >
                     <div className="flex-1 min-w-0">
                       <div className="flex items-baseline flex-wrap gap-x-1.5">
-                        <span className="font-semibold text-sm text-[#131715]">{item.name}</span>
+                        <span className="font-semibold text-sm text-[#111815]">{item.name}</span>
                         {item.name_telugu && (
-                          <span className="text-xs text-[#59635e]">({item.name_telugu})</span>
+                          <span className="text-xs text-[#55605b]">({item.name_telugu})</span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[#59635e]">
+                      <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[#55605b]">
                         <span className="font-mono-fig">
                           Stock: {item.current_stock} {item.unit}
                         </span>
@@ -207,7 +207,7 @@ export function SearchableIngredientSelect({
                     </div>
 
                     {isSelected && (
-                      <Check size={16} className="text-[#193d2c] shrink-0 font-bold" />
+                      <Check size={16} className="text-[#163e2c] shrink-0 font-bold" />
                     )}
                   </button>
                 );

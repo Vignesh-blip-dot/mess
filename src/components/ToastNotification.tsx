@@ -15,10 +15,10 @@ export function ToastNotification() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
             transition={{ type: 'spring', damping: 20, stiffness: 350 }}
-            className={`pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-sm shadow-2xl text-xs font-medium border max-w-sm ${
+            className={`pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-2xl text-xs font-medium border max-w-sm backdrop-blur-sm ${
               toast.isError
                 ? 'bg-[#942426] text-white border-[#7e1c1f]'
-                : 'bg-[#193d2c] text-white border-[#112a1f]'
+                : 'bg-[#163e2c] text-white border-[#0f2c1f]'
             }`}
           >
             {toast.isError ? (

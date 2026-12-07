@@ -39,39 +39,39 @@ export function SignInPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f7f4] flex flex-col justify-center items-center px-4 py-12 antialiased">
+    <div className="min-h-screen bg-[#f6f6f3] flex flex-col justify-center items-center px-4 py-12 antialiased">
       <div className="w-full max-w-md">
         {/* Header Branding */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-md bg-[#193d2c] text-[#f7f9f7] mb-4 shadow-sm">
-            <BookOpen size={28} />
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-gradient-to-br from-[#163e2c] to-[#235d42] text-[#f7f9f7] mb-4 shadow-md">
+            <BookOpen size={26} />
           </div>
-          <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#193d2c] font-bold block mb-1">
+          <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#163e2c] font-bold block mb-1">
             JNTUGV College of Engineering
           </span>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#131715] tracking-tight">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#111815] tracking-tight">
             Hostel Mess Ledger
           </h1>
-          <p className="text-xs sm:text-sm text-[#59635e] mt-1.5 max-w-xs mx-auto">
+          <p className="text-xs sm:text-sm text-[#55605b] mt-1.5 max-w-xs mx-auto">
             Ingredient register, daily stock accounting &amp; expenditure tracking
           </p>
         </div>
 
         {/* Main Sign In Card */}
-        <div className="bg-white border border-[#e5e0d5] rounded-md shadow-[0_2px_12px_rgba(19,23,21,0.05)] overflow-hidden">
-          <div className="p-6 sm:p-7">
-            <div className="mb-5 pb-3 border-b border-[#e5e0d5]">
-              <h2 className="font-serif text-lg font-bold text-[#131715]">
+        <div className="bg-white border border-[#e4e1d8] border-t-4 border-t-[#163e2c] rounded-2xl shadow-[0_14px_40px_rgba(17,24,21,0.07)] overflow-hidden">
+          <div className="p-6 sm:p-8">
+            <div className="mb-6 pb-3.5 border-b border-[#ece9e1]">
+              <h2 className="font-serif text-lg font-bold text-[#111815]">
                 Sign In to Mess Ledger
               </h2>
-              <p className="text-xs text-[#59635e] mt-0.5">
+              <p className="text-xs text-[#55605b] mt-0.5">
                 Enter your authorized credentials to access stock and register logs.
               </p>
             </div>
 
             {/* Error Message */}
             {errorMsg && (
-              <div className="mb-5 p-3 rounded-sm bg-[#faeaea] border border-[#f0c2c2] text-[#942426] text-xs flex items-start gap-2 animate-in fade-in">
+              <div className="mb-5 p-3 rounded-lg bg-[#faeaea] border border-[#f0c2c2] text-[#942426] text-xs flex items-start gap-2 animate-in fade-in">
                 <AlertCircle size={16} className="shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
@@ -79,11 +79,11 @@ export function SignInPage() {
 
             <form onSubmit={handleSignIn} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#131715] mb-1">
+                <label className="block text-xs font-semibold text-[#111815] mb-1.5">
                   Email Address
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#59635e]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#55605b]">
                     <Mail size={15} />
                   </div>
                   <input
@@ -94,19 +94,19 @@ export function SignInPage() {
                     placeholder="name@college.edu"
                     required
                     autoFocus
-                    className="w-full pl-9 pr-3 py-2 text-sm bg-[#fcfbf9] border border-[#d5cebf] rounded-sm focus:outline-none focus:border-[#193d2c] focus:ring-1 focus:ring-[#193d2c] transition-colors"
+                    className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-[#fcfcfb] border border-[#d6d3c9] rounded-lg focus:outline-none focus:bg-white focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-all"
                   />
                 </div>
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-[#131715]">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-[#111815]">
                     Password
                   </label>
                 </div>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#59635e]">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#55605b]">
                     <Lock size={15} />
                   </div>
                   <input
@@ -116,12 +116,12 @@ export function SignInPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     required
-                    className="w-full pl-9 pr-10 py-2 text-sm bg-[#fcfbf9] border border-[#d5cebf] rounded-sm focus:outline-none focus:border-[#193d2c] focus:ring-1 focus:ring-[#193d2c] transition-colors"
+                    className="w-full pl-10 pr-10 py-2.5 text-sm bg-[#fcfcfb] border border-[#d6d3c9] rounded-lg focus:outline-none focus:bg-white focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-all"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#59635e] hover:text-[#131715] cursor-pointer"
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#55605b] hover:text-[#111815] cursor-pointer"
                   >
                     {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
@@ -132,7 +132,7 @@ export function SignInPage() {
                 id="signin-submit-btn"
                 type="submit"
                 disabled={isSubmitting || isLoading}
-                className="w-full mt-2 py-2.5 px-4 bg-[#193d2c] hover:bg-[#112a1f] text-white text-sm font-semibold rounded-sm shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="w-full mt-2 py-2.5 px-4 bg-[#163e2c] hover:bg-[#0f2c1f] text-white text-sm font-semibold rounded-lg shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 {isSubmitting ? (
                   <span>Signing in...</span>
@@ -145,17 +145,17 @@ export function SignInPage() {
               </button>
             </form>
 
-            <div className="mt-6 pt-4 border-t border-[#e5e0d5] text-center">
-              <p className="text-[11px] text-[#59635e]">
-                Don't have an account? Contact the <span className="font-semibold text-[#131715]">System Administrator</span> to request authorized access.
+            <div className="mt-6 pt-4 border-t border-[#ece9e1] text-center">
+              <p className="text-[11.5px] text-[#55605b]">
+                Don't have an account? Contact the <span className="font-semibold text-[#111815]">System Administrator</span> to request authorized access.
               </p>
             </div>
           </div>
         </div>
 
         {/* Security & Access Information */}
-        <div className="mt-5 text-center text-xs text-[#59635e] flex items-center justify-center gap-1.5">
-          <ShieldCheck size={14} className="text-[#193d2c]" />
+        <div className="mt-6 text-center text-xs text-[#55605b] flex items-center justify-center gap-1.5">
+          <ShieldCheck size={14} className="text-[#163e2c]" />
           <span>Role-Based Access Control • Managed by Administration</span>
         </div>
       </div>

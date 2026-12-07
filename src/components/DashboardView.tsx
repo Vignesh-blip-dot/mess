@@ -71,15 +71,15 @@ export function DashboardView() {
       className="space-y-6"
     >
       {/* Page Heading */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#e5e0d5] pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#e0ddd3] pb-4">
         <div>
-          <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#193d2c] font-bold block mb-1">
+          <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#163e2c] font-bold block mb-1">
             Overview &middot; Executive Ledger
           </span>
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#131715]">
+          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#111815]">
             Dashboard
           </h2>
-          <p className="text-sm text-[#59635e] mt-1 max-w-xl">
+          <p className="text-sm text-[#55605b] mt-1 max-w-xl">
             Live stock valuation, daily student expenditure, and the active audit trail across the register.
           </p>
         </div>
@@ -89,7 +89,7 @@ export function DashboardView() {
             <button
               id="dash-quick-purchase-btn"
               onClick={() => navigateTo('log-purchase')}
-              className="px-3.5 py-2 text-xs font-semibold rounded-sm bg-[#193d2c] text-[#f7f9f7] hover:bg-[#112a1f] active:scale-[0.99] transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#163e2c] text-[#ffffff] hover:bg-[#0f2c1f] active:scale-[0.99] transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
             >
               <ShoppingBag size={14} />
               <span>+ Purchase</span>
@@ -97,7 +97,7 @@ export function DashboardView() {
             <button
               id="dash-quick-usage-btn"
               onClick={() => navigateTo('log-usage')}
-              className="px-3.5 py-2 text-xs font-semibold rounded-sm bg-white border border-[#e5e0d5] text-[#131715] hover:bg-[#ffffff] active:scale-[0.99] transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-white border border-[#d4d9d4] text-[#111815] hover:bg-[#f5f8f6] active:scale-[0.99] transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <TrendingDown size={14} className="text-[#942426]" />
               <span>- Log Usage</span>
@@ -108,16 +108,16 @@ export function DashboardView() {
 
       {/* Database Connection Notice Banner - Admin Only */}
       {profile?.role === 'admin' && credentialSource === 'fallback' && (
-        <div className="p-3 bg-[#faf3e8] border border-[#e7d5b8] rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#131715]">
+        <div className="p-3.5 bg-[#faf3e8] border border-[#e7d5b8] rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-[#111815]">
           <div className="flex items-start gap-2">
-            <Database size={15} className="text-[#9e743a] shrink-0 mt-0.5" />
+            <Database size={15} className="text-[#9a6e32] shrink-0 mt-0.5" />
             <div>
               <strong>Using Default Fallback Database:</strong> The app is not yet pointed to your own Supabase database. If you have created tables in Supabase, click below to connect and fetch your real records.
             </div>
           </div>
           <button
             onClick={() => setDatabaseModalOpen(true)}
-            className="px-3 py-1.5 bg-[#193d2c] text-[#f7f9f7] rounded-sm font-semibold hover:bg-[#112a1f] transition-colors shrink-0 cursor-pointer text-xs"
+            className="px-3.5 py-2 bg-[#163e2c] text-[#f7f9f7] rounded-lg font-semibold hover:bg-[#0f2c1f] transition-colors shrink-0 cursor-pointer text-xs"
           >
             Configure Supabase Connection
           </button>
@@ -125,11 +125,11 @@ export function DashboardView() {
       )}
 
       {/* Daily Expenditure & Headcount Summary */}
-      <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 sm:p-5 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-[#e5e0d5]">
+      <div className="bg-white border border-[#e4e1d8] rounded-xl p-5 shadow-[0_1px_4px_rgba(17,24,21,0.04)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-[#ece9e1]">
           <div className="flex items-center gap-2">
-            <Calendar size={18} className="text-[#193d2c]" />
-            <h3 className="font-serif text-base font-bold text-[#131715]">
+            <Calendar size={18} className="text-[#163e2c]" />
+            <h3 className="font-serif text-base font-bold text-[#111815]">
               Daily Expenditure &amp; Cost Per Head
             </h3>
           </div>
@@ -137,20 +137,20 @@ export function DashboardView() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setSelectedDate(todayStr)}
-              className={`px-2.5 py-1 text-xs rounded-sm border transition-colors ${
+              className={`px-3 py-1.5 text-xs rounded-lg border transition-colors cursor-pointer ${
                 selectedDate === todayStr
-                  ? 'bg-[#193d2c] text-[#f7f9f7] border-[#193d2c] font-semibold'
-                  : 'bg-white border-[#e5e0d5] text-[#131715] hover:bg-[#ffffff]'
+                  ? 'bg-[#163e2c] text-[#ffffff] border-[#163e2c] font-semibold'
+                  : 'bg-white border-[#d9dcd6] text-[#111815] hover:bg-[#f5f8f6]'
               }`}
             >
               Today
             </button>
             <button
               onClick={() => setSelectedDate(yesterdayStr)}
-              className={`px-2.5 py-1 text-xs rounded-sm border transition-colors ${
+              className={`px-3 py-1.5 text-xs rounded-lg border transition-colors cursor-pointer ${
                 selectedDate === yesterdayStr
-                  ? 'bg-[#193d2c] text-[#f7f9f7] border-[#193d2c] font-semibold'
-                  : 'bg-white border-[#e5e0d5] text-[#131715] hover:bg-[#ffffff]'
+                  ? 'bg-[#163e2c] text-[#ffffff] border-[#163e2c] font-semibold'
+                  : 'bg-white border-[#d9dcd6] text-[#111815] hover:bg-[#f5f8f6]'
               }`}
             >
               Yesterday
@@ -161,67 +161,67 @@ export function DashboardView() {
               value={selectedDate}
               max={todayStr}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-2.5 py-1 text-xs font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+              className="px-3 py-1.5 text-xs font-mono-fig bg-[#fcfcfb] border border-[#d4d9d4] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15"
             />
           </div>
         </div>
 
         {/* 5 Headcount & Cost metrics */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <div className="bg-[#ffffff] border border-[#e5e0d5] rounded-sm p-3">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">
+          <div className="bg-[#fafaf8] border border-[#e6e3da] rounded-lg p-3.5">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
               Total Expenditure
             </span>
-            <span className="font-mono-fig text-xl font-bold text-[#131715] block">
+            <span className="font-mono-fig text-xl font-bold text-[#111815] block">
               {formatCurrency(daySummary.total_expenditure)}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] rounded-sm p-3">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">
+          <div className="bg-[#fafaf8] border border-[#e6e3da] rounded-lg p-3.5">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
               Students Ate
             </span>
-            <span className="font-mono-fig text-xl font-semibold text-[#131715] block">
+            <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
               {daySummary.student_count ?? '—'}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] rounded-sm p-3">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">
+          <div className="bg-[#fafaf8] border border-[#e6e3da] rounded-lg p-3.5">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
               Guests Ate
             </span>
-            <span className="font-mono-fig text-xl font-semibold text-[#131715] block">
+            <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
               {daySummary.guest_count ?? '—'}
             </span>
           </div>
 
-          <div className="bg-[#ffffff] border border-[#e5e0d5] rounded-sm p-3">
-            <span className="text-[11px] text-[#59635e] block font-medium mb-1">
+          <div className="bg-[#fafaf8] border border-[#e6e3da] rounded-lg p-3.5">
+            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
               Total People
             </span>
-            <span className="font-mono-fig text-xl font-semibold text-[#131715] block">
+            <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
               {daySummary.total_people ?? '—'}
             </span>
           </div>
 
-          <div className="bg-[#e6f0ea] border border-[#193d2c]/30 rounded-sm p-3 col-span-2 sm:col-span-1">
-            <span className="text-[11px] text-[#193d2c] block font-bold mb-1 uppercase tracking-wide">
+          <div className="bg-[#e7f1ec] border border-[#b9d6c6] rounded-lg p-3.5 col-span-2 sm:col-span-1">
+            <span className="text-[11px] text-[#163e2c] block font-bold mb-1 uppercase tracking-wide">
               Cost Per Head
             </span>
-            <span className="font-mono-fig text-xl font-bold text-[#193d2c] block">
+            <span className="font-mono-fig text-xl font-bold text-[#163e2c] block">
               {daySummary.cost_per_head != null ? formatCurrency(daySummary.cost_per_head) : '—'}
             </span>
           </div>
         </div>
 
         {daySummary.total_people == null && (
-          <div className="mt-3 flex items-center justify-between text-xs text-[#59635e] bg-[#ffffff] px-3 py-2 rounded-sm border border-[#e5e0d5]/60">
+          <div className="mt-3.5 flex items-center justify-between text-xs text-[#55605b] bg-[#fafaf8] px-3.5 py-2.5 rounded-lg border border-[#e6e3da]">
             <span>
               No headcount entered for {selectedDate} yet. Cost per head calculates once attendance is recorded.
             </span>
             <button
               onClick={() => navigateTo('headcount')}
-              className="text-[#193d2c] font-bold hover:underline shrink-0 ml-2"
+              className="text-[#163e2c] font-bold hover:underline shrink-0 ml-2 cursor-pointer"
             >
               Enter Headcount &rarr;
             </button>
@@ -230,60 +230,60 @@ export function DashboardView() {
       </div>
 
       {/* Three Stock Metric Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div
           onClick={() => navigateTo('ingredients')}
-          className="bg-white border border-[#e5e0d5] rounded-sm p-4 cursor-pointer hover:border-[#193d2c] transition-all shadow-[0_1px_3px_rgba(19,23,21,0.03)] hover:shadow-[0_2px_6px_rgba(19,23,21,0.06)]"
+          className="bg-white border border-[#e4e1d8] rounded-xl p-4.5 cursor-pointer hover:border-[#163e2c]/45 transition-all shadow-[0_1px_4px_rgba(17,24,21,0.04)] hover:shadow-[0_6px_18px_rgba(17,24,21,0.06)] hover:-translate-y-0.5"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-[#59635e] font-medium">Total Stock Value</span>
-            <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
-              <IndianRupee size={13} />
+            <span className="text-xs text-[#55605b] font-semibold">Total Stock Value</span>
+            <div className="w-7 h-7 rounded-lg bg-[#e7f1ec] text-[#163e2c] flex items-center justify-center">
+              <IndianRupee size={14} />
             </div>
           </div>
-          <div className="font-mono-fig text-2xl font-bold text-[#131715]">
+          <div className="font-mono-fig text-2xl font-bold text-[#111815]">
             {formatCurrency(stockValue)}
           </div>
-          <span className="text-[11px] text-[#59635e] mt-1 block">
+          <span className="text-[11.5px] text-[#55605b] mt-1 block">
             All ingredients · weighted average price
           </span>
         </div>
 
         <div
           onClick={() => navigateTo('ingredients')}
-          className="bg-white border border-[#e5e0d5] rounded-sm p-4 cursor-pointer hover:border-[#193d2c] transition-all shadow-[0_1px_3px_rgba(19,23,21,0.03)] hover:shadow-[0_2px_6px_rgba(19,23,21,0.06)]"
+          className="bg-white border border-[#e4e1d8] rounded-xl p-4.5 cursor-pointer hover:border-[#163e2c]/45 transition-all shadow-[0_1px_4px_rgba(17,24,21,0.04)] hover:shadow-[0_6px_18px_rgba(17,24,21,0.06)] hover:-translate-y-0.5"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-[#59635e] font-medium">Active Ingredients</span>
-            <div className="w-6 h-6 rounded-sm bg-[#e6f0ea] text-[#193d2c] flex items-center justify-center">
-              <ShoppingBag size={13} />
+            <span className="text-xs text-[#55605b] font-semibold">Active Ingredients</span>
+            <div className="w-7 h-7 rounded-lg bg-[#e7f1ec] text-[#163e2c] flex items-center justify-center">
+              <ShoppingBag size={14} />
             </div>
           </div>
-          <div className="font-mono-fig text-2xl font-bold text-[#131715]">
+          <div className="font-mono-fig text-2xl font-bold text-[#111815]">
             {activeCount}
           </div>
-          <span className="text-[11px] text-[#59635e] mt-1 block">
+          <span className="text-[11.5px] text-[#55605b] mt-1 block">
             One shared ingredient sheet
           </span>
         </div>
         <div
           onClick={() => navigateTo('ingredients')}
-          className="bg-white border border-[#e5e0d5] rounded-sm p-4 cursor-pointer hover:border-[#193d2c] transition-all shadow-[0_1px_3px_rgba(19,23,21,0.03)] hover:shadow-[0_2px_6px_rgba(19,23,21,0.06)]"
+          className="bg-white border border-[#e4e1d8] rounded-xl p-4.5 cursor-pointer hover:border-[#163e2c]/45 transition-all shadow-[0_1px_4px_rgba(17,24,21,0.04)] hover:shadow-[0_6px_18px_rgba(17,24,21,0.06)] hover:-translate-y-0.5"
         >
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-[#59635e] font-medium">Ingredients at Zero Stock</span>
+            <span className="text-xs text-[#55605b] font-semibold">Ingredients at Zero Stock</span>
             <div
-              className={`w-6 h-6 rounded-sm flex items-center justify-center ${
-                zeroStockCount > 0 ? 'bg-[#faeaea] text-[#942426]' : 'bg-[#e6f0ea] text-[#193d2c]'
+              className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                zeroStockCount > 0 ? 'bg-[#faeaea] text-[#942426]' : 'bg-[#e7f1ec] text-[#163e2c]'
               }`}
             >
-              <AlertTriangle size={13} />
+              <AlertTriangle size={14} />
             </div>
           </div>
-          <div className="font-mono-fig text-2xl font-bold text-[#131715]">
+          <div className="font-mono-fig text-2xl font-bold text-[#111815]">
             {zeroStockCount}
           </div>
-          <span className="text-[11px] text-[#59635e] mt-1 block">
+          <span className="text-[11.5px] text-[#55605b] mt-1 block">
             {zeroStockCount > 0 ? 'Urgent restocking needed for mess kitchen' : 'All staple ingredients in stock'}
           </span>
         </div>
@@ -292,26 +292,26 @@ export function DashboardView() {
       <IngredientSheet ingredients={sheetIngredients} title="Daily Ingredient Usage" date={selectedDate} quantities={dayUsage.quantities}/>
 
       {/* Recent Entries Ledger Table */}
-      <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 sm:p-5 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
-        <div className="flex items-center justify-between mb-3.5 pb-2 border-b border-[#e5e0d5]">
+      <div className="bg-white border border-[#e4e1d8] rounded-xl p-5 shadow-[0_1px_4px_rgba(17,24,21,0.04)]">
+        <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#ece9e1]">
           <div className="flex items-center gap-2">
-            <History size={16} className="text-[#193d2c]" />
-            <h3 className="font-serif text-base font-bold text-[#131715]">
+            <History size={16} className="text-[#163e2c]" />
+            <h3 className="font-serif text-base font-bold text-[#111815]">
               Recent Register Entries (Across All Dates)
             </h3>
           </div>
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => navigateTo('purchases')}
-              className="text-xs text-[#193d2c] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-xs text-[#163e2c] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
             >
               <Receipt size={12} />
               <span>Purchase Register</span>
             </button>
-            <span className="text-[#e5e0d5]">&middot;</span>
+            <span className="text-[#d4d9d4]">&middot;</span>
             <button
               onClick={() => navigateTo('daily-usage')}
-              className="text-xs text-[#193d2c] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-xs text-[#163e2c] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
             >
               <span>Daily Breakdown</span>
               <ArrowRight size={12} />
@@ -320,14 +320,14 @@ export function DashboardView() {
         </div>
 
         {recentEntries.length === 0 ? (
-          <div className="text-center py-10 text-[#59635e] text-sm font-serif">
+          <div className="text-center py-10 text-[#55605b] text-sm font-medium">
             No entries recorded in the register yet.
           </div>
         ) : (
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="border-b-2 border-[#131715] text-[11px] font-bold uppercase tracking-wider text-[#59635e]">
+                <tr className="bg-[#f6f6f3] border-y border-[#e4e1d8] text-[11px] font-bold uppercase tracking-wider text-[#55605b]">
                   <th className="py-2.5 px-3">Date</th>
                   <th className="py-2.5 px-3">Ingredient</th>
                   <th className="py-2.5 px-3">By</th>

@@ -30,47 +30,47 @@ export function AuditLogView() {
       className="space-y-6"
     >
       {/* Header */}
-      <div className="border-b border-[#e5e0d5] pb-4">
-        <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#193d2c] font-bold block mb-1">
+      <div className="border-b border-[#e4e1d8] pb-4">
+        <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#163e2c] font-bold block mb-1">
           Transparency &middot; Immutable Record
         </span>
-        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#131715]">
+        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#111815]">
           Audit Log
         </h2>
-        <p className="text-sm text-[#59635e] mt-1">
+        <p className="text-sm text-[#55605b] mt-1">
           Every entry, by everyone, forever. Nobody — including the administrator — can edit or purge records here.
         </p>
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+      <div className="bg-white border border-[#e4e1d8] rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
         <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto">
           <button
             onClick={() => setFilterType('all')}
-            className={`px-3 py-1.5 text-xs rounded-sm transition-colors cursor-pointer shrink-0 ${
+            className={`px-3 py-1.5 text-xs rounded-lg transition-colors cursor-pointer shrink-0 ${
               filterType === 'all'
-                ? 'bg-[#193d2c] text-[#f7f9f7] font-semibold'
-                : 'bg-white border border-[#e5e0d5] text-[#131715] hover:bg-[#ffffff]'
+                ? 'bg-[#163e2c] text-[#f7f9f7] font-semibold shadow-xs'
+                : 'bg-white border border-[#e4e1d8] text-[#111815] hover:bg-[#f4f7f5]'
             }`}
           >
             All Logs ({auditLogs.length})
           </button>
           <button
             onClick={() => setFilterType('adjustment')}
-            className={`px-3 py-1.5 text-xs rounded-sm transition-colors cursor-pointer shrink-0 ${
+            className={`px-3 py-1.5 text-xs rounded-lg transition-colors cursor-pointer shrink-0 ${
               filterType === 'adjustment'
-                ? 'bg-[#942426] text-white font-semibold'
-                : 'bg-white border border-[#e5e0d5] text-[#942426] hover:bg-[#faeaea]'
+                ? 'bg-[#942426] text-white font-semibold shadow-xs'
+                : 'bg-white border border-[#e4e1d8] text-[#942426] hover:bg-[#faeaea]'
             }`}
           >
             Adjustments Only
           </button>
           <button
             onClick={() => setFilterType('grace')}
-            className={`px-3 py-1.5 text-xs rounded-sm transition-colors cursor-pointer shrink-0 ${
+            className={`px-3 py-1.5 text-xs rounded-lg transition-colors cursor-pointer shrink-0 ${
               filterType === 'grace'
-                ? 'bg-[#9e743a] text-white font-semibold'
-                : 'bg-white border border-[#e5e0d5] text-[#9e743a] hover:bg-[#faf4e6]'
+                ? 'bg-[#9e743a] text-white font-semibold shadow-xs'
+                : 'bg-white border border-[#e4e1d8] text-[#9e743a] hover:bg-[#faf4e6]'
             }`}
           >
             Grace Period Edits
@@ -78,28 +78,28 @@ export function AuditLogView() {
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#59635e]" />
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#55605b]" />
           <input
             type="text"
             placeholder="Search audit trail..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+            className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
           />
         </div>
       </div>
 
       {/* Log Table */}
-      <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 sm:p-5 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+      <div className="bg-white border border-[#e4e1d8] rounded-xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
         {filtered.length === 0 ? (
-          <div className="text-center py-10 text-[#59635e] text-sm font-serif">
+          <div className="text-center py-10 text-[#55605b] text-sm font-serif">
             No audit records found matching your filter.
           </div>
         ) : (
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-left border-collapse text-[12.5px]">
               <thead>
-                <tr className="border-b-2 border-[#131715] font-bold text-[11px] uppercase tracking-wider text-[#59635e]">
+                <tr className="bg-[#f6f6f3] border-y border-[#e4e1d8] font-bold text-[11px] uppercase tracking-wider text-[#55605b]">
                   <th className="py-2.5 px-3">When</th>
                   <th className="py-2.5 px-3">Who</th>
                   <th className="py-2.5 px-3">Action</th>
@@ -107,7 +107,7 @@ export function AuditLogView() {
                   <th className="py-2.5 px-3">Stamp / Particulars</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#e5e0d5] font-mono-fig text-[#131715]">
+              <tbody className="divide-y divide-[#e4e1d8] font-mono-fig text-[#111815]">
                 {filtered.map((log) => {
                   const stampLabel =
                     log.highlight_reason === 'adjustment'
@@ -241,19 +241,19 @@ export function AuditLogView() {
                   }
 
                   return (
-                    <tr key={log.id} className="hover:bg-[#193d2c]/5 transition-colors">
-                      <td className="py-2.5 px-3 text-[#59635e] whitespace-nowrap text-xs">
+                    <tr key={log.id} className="hover:bg-[#163e2c]/5 transition-colors">
+                      <td className="py-2.5 px-3 text-[#55605b] whitespace-nowrap text-xs">
                         {dateFormatted}
                       </td>
-                      <td className="py-2.5 px-3 font-sans font-semibold text-[#131715] whitespace-nowrap">
+                      <td className="py-2.5 px-3 font-sans font-semibold text-[#111815] whitespace-nowrap">
                         {log.user_name || log.profiles?.name || 'Staff User'}
                       </td>
                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded-sm bg-[#ffffff] border border-[#e5e0d5] font-medium text-[#131715]">
+                        <span className="px-2 py-0.5 rounded-md bg-[#f8f7f4] border border-[#e4e1d8] font-medium text-[#111815]">
                           {displayAction}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-xs text-[#59635e] whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-xs text-[#55605b] whitespace-nowrap">
                         {log.entity_name}
                       </td>
                       <td className="py-2.5 px-3 font-sans text-xs">
@@ -262,7 +262,7 @@ export function AuditLogView() {
                             className={
                               activeStampLabel === 'ADJUSTMENT'
                                 ? 'ledger-stamp mr-2 align-middle'
-                                : 'inline-block px-2 py-0.5 text-[10px] font-bold rounded-sm bg-[#faf4e6] text-[#9e743a] border border-[#9e743a]/40 mr-2 align-middle'
+                                : 'inline-block px-2 py-0.5 text-[10px] font-bold rounded-full bg-[#faf4e6] text-[#9e743a] border border-[#9e743a]/35 mr-2 align-middle'
                             }
                           >
                             {activeStampLabel}

@@ -209,14 +209,14 @@ export function LogPurchaseView() {
       className="max-w-4xl mx-auto space-y-6"
     >
       {/* Page Header */}
-      <div className="border-b border-[#e5e0d5] pb-4">
-        <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#193d2c] font-bold block mb-1">
+      <div className="border-b border-[#e4e1d8] pb-4">
+        <span className="font-mono-fig text-[11px] uppercase tracking-widest text-[#163e2c] font-bold block mb-1">
           Stock Receiving &middot; Physical Ledger
         </span>
-        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#131715]">
+        <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#111815]">
           Log Bulk Purchases
         </h2>
-        <p className="text-sm text-[#59635e] mt-1">
+        <p className="text-sm text-[#55605b] mt-1">
           Record batch ingredient purchases with automatic unit conversion to base stock.
         </p>
       </div>
@@ -226,14 +226,14 @@ export function LogPurchaseView() {
       )}
 
       {/* Main Card */}
-      <div className="bg-white border border-[#e5e0d5] rounded-sm p-4 sm:p-6 shadow-[0_1px_3px_rgba(19,23,21,0.03)]">
+      <div className="bg-white border border-[#e4e1d8] rounded-xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
         <form id="purchase-form" onSubmit={handleSubmit} className="space-y-6">
           {/* Top Form Row: Date and Vendor */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-5 border-b border-[#e5e0d5]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-5 border-b border-[#e4e1d8]">
             <div>
               <label
                 htmlFor="purchase-date"
-                className="block text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1"
+                className="block text-xs font-semibold text-[#55605b] uppercase tracking-wider mb-1.5"
               >
                 Date of Purchase
               </label>
@@ -245,14 +245,14 @@ export function LogPurchaseView() {
                 required
                 disabled={isSubmitting}
                 onChange={(e) => setUsageDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+                className="w-full px-3 py-2 text-sm bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
               />
             </div>
 
             <div>
               <label
                 htmlFor="purchase-vendor"
-                className="block text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1"
+                className="block text-xs font-semibold text-[#55605b] uppercase tracking-wider mb-1.5"
               >
                 Vendor (Optional)
               </label>
@@ -263,28 +263,28 @@ export function LogPurchaseView() {
                 value={vendor}
                 disabled={isSubmitting}
                 onChange={(e) => setVendor(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+                className="w-full px-3 py-2 text-sm bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
               />
             </div>
           </div>
 
           <div className="space-y-4">
             {/* OCR Bill Scan Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 sm:p-3.5 bg-[#fafbf9] border border-[#e5e0d5] rounded-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-[#f8f7f4] border border-[#e4e1d8] rounded-xl">
               <div className="flex items-start sm:items-center gap-2.5">
-                <div className="p-2 rounded-sm bg-[#e6f0ea] text-[#193d2c] shrink-0 mt-0.5 sm:mt-0">
+                <div className="p-2 rounded-lg bg-[#e7f1ec] text-[#163e2c] shrink-0 mt-0.5 sm:mt-0">
                   <ScanText size={18} />
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span className="text-xs font-bold text-[#131715]">
+                    <span className="text-xs font-bold text-[#111815]">
                       Auto-Fill from Bill / Invoice (Gemini AI OCR)
                     </span>
-                    <span className="text-[10px] font-mono-fig px-1.5 py-0.5 rounded bg-[#e6f0ea] text-[#193d2c] font-semibold border border-[#193d2c]/20">
+                    <span className="text-[10px] font-mono-fig px-1.5 py-0.5 rounded-md bg-[#e7f1ec] text-[#163e2c] font-semibold border border-[#163e2c]/20">
                       Bill OCR
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#59635e] mt-0.5">
+                  <p className="text-[11px] text-[#55605b] mt-0.5">
                     Upload photo or PDF of your wholesale invoice. AI will extract items, quantities, and units for review.
                   </p>
                 </div>
@@ -294,7 +294,7 @@ export function LogPurchaseView() {
                 id="scan-purchase-bill-btn"
                 disabled={isSubmitting || !hasStockEditAccess}
                 onClick={() => setIsScanModalOpen(true)}
-                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-xs font-semibold rounded-sm bg-[#193d2c] text-[#f7f9f7] hover:bg-[#112a1f] transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0 touch-manipulation disabled:opacity-40"
+                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 text-xs font-semibold rounded-lg bg-[#163e2c] text-[#f7f9f7] hover:bg-[#0f2c1f] transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0 touch-manipulation disabled:opacity-40"
               >
                 <Sparkles size={14} className="text-[#a3e635]" />
                 <span>Scan Bill / Auto-Fill</span>
@@ -302,13 +302,13 @@ export function LogPurchaseView() {
             </div>
 
             <div className="hidden sm:grid grid-cols-12 gap-3 px-2">
-              <div className="col-span-5 text-[11px] font-semibold text-[#59635e] uppercase tracking-wider">
+              <div className="col-span-5 text-[11px] font-semibold text-[#55605b] uppercase tracking-wider">
                 Ingredient
               </div>
-              <div className="col-span-4 text-[11px] font-semibold text-[#59635e] uppercase tracking-wider">
+              <div className="col-span-4 text-[11px] font-semibold text-[#55605b] uppercase tracking-wider">
                 Quantity &amp; Unit
               </div>
-              <div className="col-span-2 text-[11px] font-semibold text-[#59635e] uppercase tracking-wider">
+              <div className="col-span-2 text-[11px] font-semibold text-[#55605b] uppercase tracking-wider">
                 Total Cost (₹)
               </div>
               <div className="col-span-1"></div>
@@ -339,10 +339,10 @@ export function LogPurchaseView() {
                 <div
                   key={row.id}
                   data-purchase-row={idx}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start bg-[#fcfbf9] sm:bg-transparent p-3 sm:p-0 border sm:border-0 border-[#e5e0d5] rounded-sm relative group"
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start bg-[#f8f7f4] sm:bg-transparent p-3.5 sm:p-0 border sm:border-0 border-[#e4e1d8] rounded-xl sm:rounded-none relative group"
                 >
                   <div className="sm:col-span-5">
-                    <label className="block sm:hidden text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1">
+                    <label className="block sm:hidden text-xs font-semibold text-[#55605b] uppercase tracking-wider mb-1">
                       Ingredient
                     </label>
                     <SearchableIngredientSelect
@@ -356,7 +356,7 @@ export function LogPurchaseView() {
                   </div>
 
                   <div className="sm:col-span-4">
-                    <label className="block sm:hidden text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1">
+                    <label className="block sm:hidden text-xs font-semibold text-[#55605b] uppercase tracking-wider mb-1">
                       Quantity &amp; Unit
                     </label>
                     <div className="flex gap-2">
@@ -371,7 +371,7 @@ export function LogPurchaseView() {
                           placeholder={selectedIng ? 'e.g. 2' : 'Qty'}
                           value={row.quantity}
                           onChange={(e) => updateRow(row.id, 'quantity', e.target.value)}
-                          className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+                          className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
                         />
                       </div>
 
@@ -381,7 +381,7 @@ export function LogPurchaseView() {
                           value={activeUnit}
                           disabled={isSubmitting || !selectedIng}
                           onChange={(e) => updateRow(row.id, 'unit', e.target.value)}
-                          className="w-full px-2 py-2 text-xs bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c] font-medium"
+                          className="w-full px-2 py-2 text-xs bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors font-medium"
                         >
                           {selectedIng ? (
                             unitOptions.map((u) => {
@@ -404,12 +404,12 @@ export function LogPurchaseView() {
                     </div>
 
                     {selectedIng && isConverted && calculatedBaseQty !== null && (
-                      <div className="mt-1 flex items-center justify-between text-[11px] font-mono-fig text-[#193d2c] bg-[#eef3f0] px-2 py-0.5 rounded-sm border border-[#193d2c]/20">
+                      <div className="mt-1 flex items-center justify-between text-[11px] font-mono-fig text-[#163e2c] bg-[#e7f1ec] px-2.5 py-0.5 rounded-md border border-[#163e2c]/20">
                         <span>
                           = <strong>{calculatedBaseQty} {selectedIng.unit}</strong> stock
                         </span>
                         {calculatedBaseRate && (
-                          <span className="text-[#59635e] text-[10px]">
+                          <span className="text-[#55605b] text-[10px]">
                             ₹{calculatedBaseRate}/{selectedIng.unit}
                           </span>
                         )}
@@ -418,7 +418,7 @@ export function LogPurchaseView() {
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block sm:hidden text-xs font-semibold text-[#59635e] uppercase tracking-wider mb-1">
+                    <label className="block sm:hidden text-xs font-semibold text-[#55605b] uppercase tracking-wider mb-1">
                       Total Cost (₹)
                     </label>
                     <input
@@ -431,7 +431,7 @@ export function LogPurchaseView() {
                       placeholder="e.g. 2400"
                       value={row.totalCost}
                       onChange={(e) => updateRow(row.id, 'totalCost', e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#e5e0d5] rounded-sm text-[#131715] focus:outline-none focus:ring-1 focus:ring-[#193d2c]"
+                      className="w-full px-3 py-2 text-sm font-mono-fig bg-white border border-[#d9d5cb] rounded-lg text-[#111815] focus:outline-none focus:border-[#163e2c] focus:ring-2 focus:ring-[#163e2c]/15 transition-colors"
                     />
                   </div>
 
@@ -441,7 +441,7 @@ export function LogPurchaseView() {
                         type="button"
                         disabled={isSubmitting}
                         onClick={() => removeRow(row.id)}
-                        className="p-2 sm:p-1.5 text-[#8b948f] hover:text-[#942426] hover:bg-[#faeaea] rounded-sm transition-colors cursor-pointer touch-manipulation"
+                        className="p-2 sm:p-1.5 text-[#8b948f] hover:text-[#942426] hover:bg-[#faeaea] rounded-lg transition-colors cursor-pointer touch-manipulation"
                         title="Remove row"
                       >
                         <Trash2 size={16} />
@@ -458,7 +458,7 @@ export function LogPurchaseView() {
                   type="button"
                   disabled={isSubmitting}
                   onClick={addRow}
-                  className="flex-1 sm:flex-none justify-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-[#193d2c] bg-[#eef3f0] hover:bg-[#dfebe3] rounded-sm transition-colors flex items-center gap-1.5 cursor-pointer touch-manipulation"
+                  className="flex-1 sm:flex-none justify-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-[#163e2c] bg-[#e7f1ec] hover:bg-[#d8e8e0] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer touch-manipulation"
                 >
                   <Plus size={14} /> Add Another Ingredient
                 </button>
@@ -467,7 +467,7 @@ export function LogPurchaseView() {
                     type="button"
                     disabled={isSubmitting}
                     onClick={handleClear}
-                    className="justify-center px-3 py-2 sm:py-1.5 text-xs font-semibold text-[#59635e] bg-[#f7f6f2] hover:bg-[#eceae2] border border-[#e5e0d5] rounded-sm transition-colors flex items-center gap-1.5 cursor-pointer touch-manipulation"
+                    className="justify-center px-3 py-2 sm:py-1.5 text-xs font-semibold text-[#55605b] bg-[#f6f6f3] hover:bg-[#eceae2] border border-[#e4e1d8] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer touch-manipulation"
                   >
                     <RotateCcw size={13} /> Clear
                   </button>
@@ -475,10 +475,10 @@ export function LogPurchaseView() {
               </div>
 
               <div className="text-right flex items-center justify-between sm:justify-end">
-                <span className="text-xs text-[#59635e] uppercase tracking-wider font-semibold mr-3">
+                <span className="text-xs text-[#55605b] uppercase tracking-wider font-semibold mr-3">
                   Total Bill:
                 </span>
-                <span className="font-mono-fig text-xl font-bold text-[#193d2c]">
+                <span className="font-mono-fig text-xl font-bold text-[#163e2c]">
                   ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                 </span>
               </div>
@@ -486,13 +486,13 @@ export function LogPurchaseView() {
           </div>
 
           {/* Form Actions */}
-          <div className="pt-4 border-t border-[#e5e0d5]">
-            <p className="text-[12px] text-[#59635e] italic mb-3">{dateHint}</p>
+          <div className="pt-4 border-t border-[#e4e1d8]">
+            <p className="text-[12px] text-[#55605b] italic mb-3">{dateHint}</p>
             <button
               type="submit"
               id="purchase-submit-btn"
               disabled={isSubmitting || !hasStockEditAccess}
-              className="w-full py-3.5 sm:py-3 px-4 rounded-sm bg-[#193d2c] text-[#f7f9f7] font-semibold text-sm hover:bg-[#112a1f] active:scale-[0.99] transition-all shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer touch-manipulation"
+              className="w-full py-3.5 sm:py-3 px-4 rounded-lg bg-[#163e2c] text-[#f7f9f7] font-semibold text-sm hover:bg-[#0f2c1f] active:scale-[0.99] transition-all shadow-xs flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer touch-manipulation"
             >
               <PlusCircle size={16} />
               <span>{isSubmitting ? 'Saving Purchase...' : 'Save Purchase'}</span>
