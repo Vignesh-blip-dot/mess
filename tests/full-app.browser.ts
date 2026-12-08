@@ -91,13 +91,53 @@ melon.name_telugu = null as any;
 // Give Sugar an explicit packaging unit conversion for Stock Handover tests
 sugar.conversions = [{ id: 'conv-sugar-pack', unit_name: '500g Pack', multiplier: 0.5 }];
 
-// Keep Cumin Seeds ledger clean for the 2026-10 backdated historical pricing test (10 @ ₹50 on Oct 18, 10 @ ₹100 on Oct 21 => ₹75/kg, stock 20)
+// Keep Cumin Seeds (2026-10) and Sugar / Wheat Flour / Moong Dal (2026-09) clean for historical & same-day purchase pricing tests
 cumin.current_stock = 20;
 cumin.current_price = 75;
+const moongDal = ingredients.find((i) => i.name === 'Moong Dal')!;
+for (const sameDayIng of [sugar, wheat, moongDal]) {
+  sameDayIng.current_stock = 20;
+  sameDayIng.current_price = 75;
+}
+
+const sameDaySeedTxns = [sugar, wheat, moongDal].flatMap((ing) => [
+  {
+    id: crypto.randomUUID(),
+    ingredient_id: ing.id,
+    txn_type: 'purchase',
+    quantity: 10,
+    unit_price: 50,
+    total_cost: 500,
+    usage_date: '2026-09-10',
+    meal_type: null,
+    vendor: 'Sept Vendor 1',
+    reason: null,
+    created_at: '2026-09-10T08:00:00Z',
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+    ingredients: { name: ing.name, name_telugu: ing.name_telugu, category: ing.category, unit: ing.unit },
+  },
+  {
+    id: crypto.randomUUID(),
+    ingredient_id: ing.id,
+    txn_type: 'purchase',
+    quantity: 10,
+    unit_price: 100,
+    total_cost: 1000,
+    usage_date: '2026-09-11',
+    meal_type: null,
+    vendor: 'Sept Vendor 2',
+    reason: null,
+    created_at: '2026-09-11T08:00:00Z',
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+    ingredients: { name: ing.name, name_telugu: ing.name_telugu, category: ing.category, unit: ing.unit },
+  },
+]);
 
 let txns: any[] = [
   ...ingredients
-    .filter((i) => i.id !== cumin.id)
+    .filter((i) => ![cumin.id, sugar.id, wheat.id, moongDal.id].includes(i.id))
     .map((ing) => ({
       id: crypto.randomUUID(),
       ingredient_id: ing.id,
@@ -119,6 +159,7 @@ let txns: any[] = [
         unit: ing.unit,
       },
     })),
+  ...sameDaySeedTxns,
   {
     id: crypto.randomUUID(),
     ingredient_id: cumin.id,
@@ -160,6 +201,7 @@ const dailyRemarks = new Map<string, string>();
 const batchReceipts = new Map<string, any>();
 let geminiMode: 'bill' | 'usage' = 'bill';
 let failNextBatch = false;
+let dropNextResponseAfterCommit = false;
 const rpcCalls: any[] = [];
 const pageErrors: string[] = [];
 
@@ -258,6 +300,15 @@ await context.route('**/*', async (route) => {
     const endpoint = url.pathname.split('/').pop();
     const method = route.request().method();
 
+    if (endpoint === 'get_mess_batch_receipt') {
+      const payload = route.request().postDataJSON();
+      rpcCalls.push({ rpc: 'get_mess_batch_receipt', ...payload });
+      if (payload.p_batch_id && batchReceipts.has(payload.p_batch_id)) {
+        return json({ committed: true, result: batchReceipts.get(payload.p_batch_id) });
+      }
+      return json({ committed: false });
+    }
+
     if (endpoint === 'record_mess_batch') {
       const payload = route.request().postDataJSON();
       rpcCalls.push({ rpc: 'record_mess_batch', ...payload });
@@ -277,9 +328,38 @@ await context.route('**/*', async (route) => {
             { ...ing, ingredient_id: ing.id } as any,
             payload.p_usage_date,
             mappedTxns,
+            item.purchase_timing || null,
+            item.quantity,
           );
-          if (res.status === 'flagged') {
+          if (res.status === 'flagged' || res.status === 'needs_timing') {
             return json({ message: res.reason, code: 'P0001' }, 400);
+          }
+          if (
+            item.purchase_timing === 'after_purchase' &&
+            txns.some(
+              (t) =>
+                t.ingredient_id === ing.id &&
+                t.txn_type === 'usage' &&
+                t.usage_date === payload.p_usage_date &&
+                t.purchase_timing === 'before_purchase',
+            )
+          ) {
+            return json(
+              {
+                message: `Combined daily usage for ${ing.name} on ${payload.p_usage_date} spans a rate change (Before-purchase usage already saved today). Flagged for review.`,
+                code: 'P0001',
+              },
+              400,
+            );
+          }
+          if (item.expected_rate != null && Math.abs(res.rate - item.expected_rate) > 0.01) {
+            return json(
+              {
+                message: `Ledger rate for ${ing.name} on ${payload.p_usage_date} changed from ₹${Number(item.expected_rate).toFixed(2)} to ₹${res.rate.toFixed(2)}.`,
+                code: 'P0001',
+              },
+              400,
+            );
           }
           resolvedRates.set(ing.id, res.rate);
         }
@@ -303,6 +383,7 @@ await context.route('**/*', async (route) => {
             payload.p_kind === 'usage' ? round2(item.quantity * appliedRate!) : item.total_cost,
           usage_date: payload.p_usage_date,
           meal_type: payload.p_meal_type,
+          purchase_timing: payload.p_kind === 'usage' ? item.purchase_timing || null : null,
           vendor: payload.p_vendor,
           reason: payload.p_remarks,
           created_at: new Date().toISOString(),
@@ -324,6 +405,20 @@ await context.route('**/*', async (route) => {
         return row;
       });
       txns = [...saved, ...txns];
+      if (payload.p_kind === 'usage') {
+        for (const item of payload.p_items) {
+          if (item.purchase_timing !== 'before_purchase') continue;
+          const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
+          const postRes = resolveHistoricalUsageRate(
+            { ...ing, ingredient_id: ing.id } as any,
+            payload.p_usage_date,
+            txns.map((t) => ({ ...t, usage_date: t.usage_date || '' })),
+            'after_purchase',
+            0,
+          );
+          if (postRes.status === 'ok') ing.current_price = postRes.rate;
+        }
+      }
       if (payload.p_kind === 'usage' && payload.p_remarks?.trim()) {
         dailyRemarks.set(payload.p_usage_date, payload.p_remarks.replace(/\n+$/, ''));
       }
@@ -333,6 +428,10 @@ await context.route('**/*', async (route) => {
         transactions: saved,
       };
       if (payload.p_batch_id) batchReceipts.set(payload.p_batch_id, res);
+      if (dropNextResponseAfterCommit) {
+        dropNextResponseAfterCommit = false;
+        return json({ message: '504 Gateway Time-out' }, 504);
+      }
       return json(res);
     }
 
@@ -356,9 +455,14 @@ await context.route('**/*', async (route) => {
         list.push(t);
         oldByIng.set(t.ingredient_id, list);
       }
-      const newByIng = new Map<string, number>();
+      const newByIng = new Map<string, { quantity: number; purchase_timing?: string | null; expected_rate?: number | null }>();
       for (const item of payload.p_items) {
-        newByIng.set(item.ingredient_id, round3((newByIng.get(item.ingredient_id) || 0) + item.quantity));
+        const prev = newByIng.get(item.ingredient_id);
+        newByIng.set(item.ingredient_id, {
+          quantity: round3((prev?.quantity || 0) + item.quantity),
+          purchase_timing: item.purchase_timing || prev?.purchase_timing || null,
+          expected_rate: item.expected_rate ?? prev?.expected_rate ?? null,
+        });
       }
       const allIngIds = new Set([...oldByIng.keys(), ...newByIng.keys()]);
       const affected = new Set<string>();
@@ -367,20 +471,39 @@ await context.route('**/*', async (route) => {
       for (const ingId of allIngIds) {
         const oldRows = oldByIng.get(ingId) || [];
         const oldQty = round3(oldRows.reduce((s, r) => s + -r.quantity, 0));
-        const newQty = round3(newByIng.get(ingId) || 0);
-        if (oldQty === newQty) continue;
+        const itemSpec = newByIng.get(ingId);
+        const newQty = round3(itemSpec?.quantity || 0);
+        const timingChanged =
+          oldQty > 0 &&
+          newQty === oldQty &&
+          Boolean(itemSpec?.purchase_timing) &&
+          oldRows.some((r) => !r.purchase_timing);
+        if (oldQty === newQty && !timingChanged) continue;
         const ing = ingredients.find((i) => i.id === ingId)!;
+        const itemTiming = itemSpec?.purchase_timing || oldRows.find((r) => r.purchase_timing)?.purchase_timing || null;
         let rate: number;
-        if (oldQty > 0) {
+        if (oldQty > 0 && !oldRows.some((r) => !r.purchase_timing && !itemTiming)) {
           rate = Number(oldRows[0].unit_price ?? Number(oldRows[0].total_cost) / Math.abs(oldRows[0].quantity));
         } else {
+          const oldIdSet = new Set(oldRows.map((r) => r.id));
           const rateRes = resolveHistoricalUsageRate(
-            { ...ing, ingredient_id: ing.id } as any,
+            { ...ing, ingredient_id: ing.id, current_stock: round3(ing.current_stock + oldQty) } as any,
             payload.p_usage_date,
-            txns.map((t) => ({ ...t, usage_date: t.usage_date || '' })),
+            txns.filter((t) => !oldIdSet.has(t.id)).map((t) => ({ ...t, usage_date: t.usage_date || '' })),
+            itemTiming as any,
+            newQty,
           );
-          if (rateRes.status === 'flagged') {
+          if (rateRes.status === 'flagged' || rateRes.status === 'needs_timing') {
             return json({ message: rateRes.reason, code: 'P0001' }, 400);
+          }
+          if (itemSpec?.expected_rate != null && Math.abs(rateRes.rate - itemSpec.expected_rate) > 0.01) {
+            return json(
+              {
+                message: `Ledger rate for ${ing.name} on ${payload.p_usage_date} changed from ₹${Number(itemSpec.expected_rate).toFixed(2)} to ₹${rateRes.rate.toFixed(2)}.`,
+                code: 'P0001',
+              },
+              400,
+            );
           }
           rate = rateRes.rate;
         }
@@ -397,6 +520,7 @@ await context.route('**/*', async (route) => {
             total_cost: round2(newQty * rate),
             usage_date: payload.p_usage_date,
             meal_type: meal,
+            purchase_timing: itemTiming,
             reason: payload.p_remarks || null,
             created_at: new Date().toISOString(),
             created_by: activeProfile.id,
@@ -824,6 +948,69 @@ try {
   assert.equal(oct22CuminUsage.unit_price, 75);
   assert.equal(oct22CuminUsage.total_cost, 150);
 
+  // 5d. Same-day purchase -> daily usage pricing regression, timing UI, lost-response recovery, and unlogged Daily Usage add
+  await page.locator('main input[type="date"]').fill('2026-09-11');
+  await page.locator(`[data-ingredient-id="${sugar.id}"][data-part="major"]`).first().fill('3');
+  await page.locator('#same-day-timing-panel').waitFor();
+  const sugarTimingSelect = page.getByLabel('Purchase timing for Sugar', { exact: true });
+  assert(await page.getByRole('button', { name: 'Save Usage', exact: true }).isDisabled());
+  await sugarTimingSelect.selectOption('spans_rate_change');
+  assert(await page.getByText(/spans a same-day rate change/i).first().isVisible());
+  assert(await page.getByRole('button', { name: 'Save Usage', exact: true }).isDisabled());
+
+  await sugarTimingSelect.selectOption('after_purchase');
+  await page.getByText('Estimated usage cost ₹225.00', { exact: true }).waitFor();
+  dropNextResponseAfterCommit = true;
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText(/504 Gateway Time-out/i).first().waitFor();
+  assert.equal(sugar.current_stock, 17);
+  // Retrying unchanged after 504 keeps original p_batch_id and does not deduct Sugar stock twice
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
+  assert.equal(sugar.current_stock, 17);
+  const sugarUsageCalls = rpcCalls.filter((c) => c.rpc === 'record_mess_batch' && c.p_items?.[0]?.ingredient_id === sugar.id);
+  assert.equal(sugarUsageCalls[0].p_batch_id, sugarUsageCalls[1].p_batch_id);
+  const septSugarUsage = txns.find((t) => t.ingredient_id === sugar.id && t.usage_date === '2026-09-11' && t.txn_type === 'usage')!;
+  assert.equal(septSugarUsage.unit_price, 75);
+  assert.equal(septSugarUsage.total_cost, 225);
+  assert.equal(septSugarUsage.purchase_timing, 'after_purchase');
+
+  await page.locator(`[data-ingredient-id="${wheat.id}"][data-part="major"]`).first().fill('3');
+  await page.locator('#same-day-timing-panel').waitFor();
+  await page.getByLabel('Purchase timing for Wheat Flour', { exact: true }).selectOption('before_purchase');
+  await page.getByText('Estimated usage cost ₹150.00', { exact: true }).waitFor();
+  // Drop response after commit on Wheat Flour, then reload app to verify automatic get_mess_batch_receipt reconciliation
+  dropNextResponseAfterCommit = true;
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText(/504 Gateway Time-out/i).first().waitFor();
+  assert.equal(wheat.current_stock, 17);
+  await page.reload();
+  await page.getByText(/Your previous timed-out save had already completed/i).waitFor();
+  assert.equal(wheat.current_stock, 17);
+  assert.equal(wheat.current_price, 79.41);
+  assert(rpcCalls.some((c) => c.rpc === 'get_mess_batch_receipt'));
+  const septWheatUsage = txns.find((t) => t.ingredient_id === wheat.id && t.usage_date === '2026-09-11' && t.txn_type === 'usage')!;
+  assert.equal(septWheatUsage.unit_price, 50);
+  assert.equal(septWheatUsage.total_cost, 150);
+  assert.equal(septWheatUsage.purchase_timing, 'before_purchase');
+
+  // Add previously unlogged Moong Dal on 2026-09-11 through Daily Stock Usage with timing confirmation
+  await page.locator('#nav-btn-daily-usage').click();
+  await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
+  await page.locator('main input[type="date"]').fill('2026-09-11');
+  await page.locator(`[data-ingredient-id="${moongDal.id}"][data-part="major"]`).fill('3');
+  await page.locator('#same-day-timing-panel').waitFor();
+  assert(await page.getByRole('button', { name: 'Save Changes', exact: true }).isDisabled());
+  await page.getByLabel('Purchase timing for Moong Dal', { exact: true }).selectOption('after_purchase');
+  await page.getByText('Updated usage cost ₹600.00 (using recorded rates)', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+  await page.getByText('Daily usage updated. Stock has been recalculated.', { exact: true }).waitFor();
+  assert.equal(moongDal.current_stock, 17);
+  const septMoongUsage = txns.find((t) => t.ingredient_id === moongDal.id && t.usage_date === '2026-09-11' && t.txn_type === 'usage')!;
+  assert.equal(septMoongUsage.unit_price, 75);
+  assert.equal(septMoongUsage.total_cost, 225);
+  assert.equal(septMoongUsage.purchase_timing, 'after_purchase');
+
   // 6. Direct Stock Adjustment: overflow check, Physical Count = 0 preview, direct Stamp
   await page.locator('#nav-btn-adjustment').click();
   await page.getByRole('heading', { name: 'Stock Adjustment Workbench', exact: true, level: 2 }).waitFor();
@@ -958,6 +1145,19 @@ try {
   }
 
   const monthInput = page.locator('#report-month-input, main input[type="month"]').first();
+  await monthInput.fill('2026-09');
+  const septText = await page.locator('main').innerText();
+  assert(septText.includes('225.00'));
+  assert(septText.includes('150.00'));
+  assert(septText.includes('600.00'));
+  const septExport = await downloadReportWorkbook('sept2026');
+  assert.equal(septExport.suggested, 'Sep_2026_Mess_Consumption_30_Days.xlsx');
+  const septSummaryRows = readSummaryRows(septExport.wb.getWorksheet('Summary')!);
+  assert.equal(septSummaryRows.find((r) => r.english === 'Sugar')!.totalCost, 225);
+  assert.equal(septSummaryRows.find((r) => r.english === 'Wheat Flour')!.totalCost, 150);
+  assert.equal(septSummaryRows.find((r) => r.english === 'Moong Dal')!.totalCost, 225);
+  assert.equal(septExport.wb.getWorksheet('Summary')!.getRow(septExport.wb.getWorksheet('Summary')!.rowCount).getCell(5).value, 600);
+
   await monthInput.fill('2026-02');
   const febExport = await downloadReportWorkbook('feb');
   assert.equal(febExport.suggested, 'Feb_2026_Mess_Consumption_28_Days.xlsx');
@@ -973,8 +1173,7 @@ try {
   await page.emulateMedia({ media: 'screen' });
 
   // 8c. AppContext IST boundary normalization & flagged missing-date row (2025-11 vs 2025-12)
-  const moongDal = ingredients.find((i) => i.name === 'Moong Dal')!;
-  const wheatFlour = ingredients.find((i) => i.name === 'Wheat Flour')!;
+  const wheatFlour = wheat;
   const boundaryRow = {
     id: crypto.randomUUID(),
     ingredient_id: moongDal.id,

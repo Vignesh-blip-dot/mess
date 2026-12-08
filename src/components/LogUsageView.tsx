@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Save, RotateCcw, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
+import { SameDayTimingPanel } from './SameDayTimingPanel';
 import { ScanUsageModal } from './ScanUsageModal';
 import { getElementGenieOrigin, type GenieOrigin } from './GenieModal';
 import {
@@ -13,8 +14,9 @@ import {
   scannedUsageToDrafts,
   trackedSheetIngredients,
   type QuantityDraft,
+  type TimingPromptItem,
 } from '../lib/dailySheet';
-import type { MealType } from '../types';
+import type { MealType, PurchaseTiming, PurchaseTimingInput } from '../types';
 
 export function LogUsageView() {
   const {
@@ -27,6 +29,7 @@ export function LogUsageView() {
   } = useApp();
   const ingredients = trackedSheetIngredients(allIngredients);
   const [date, setDate] = useState(localDate());
+  const [purchaseTimings, setPurchaseTimings] = useState<Record<string, PurchaseTimingInput>>({});
   const [meal, setMeal] = useState<MealType | ''>('');
   const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>({});
   const [remarks, setRemarks] = useState('');
@@ -38,7 +41,13 @@ export function LogUsageView() {
   const [search, setSearch] = useState('');
   const activeIngredients = useMemo(() => ingredients.filter((i) => i.active), [ingredients]);
   const errors: Record<string, string> = {};
-  const items: { ingredientId: string; quantity: number }[] = [];
+  const timingPrompts: TimingPromptItem[] = [];
+  const items: {
+    ingredientId: string;
+    quantity: number;
+    purchaseTiming?: PurchaseTiming | null;
+    expectedRate?: number | null;
+  }[] = [];
   let cost = 0;
   const dateOk = isValidDate(date);
   for (const [id, draft] of Object.entries(drafts) as [string, QuantityDraft][]) {
@@ -58,15 +67,56 @@ export function LogUsageView() {
       continue;
     }
     if (qty > ing.current_stock) errors[id] = `Available: ${ing.current_stock} ${ing.unit}`;
+    let purchaseTiming: PurchaseTiming | undefined;
+    let expectedRate: number | undefined;
     if (dateOk) {
-      const rateRes = resolveHistoricalUsageRate(ing, date, transactions);
-      if (rateRes.status === 'flagged') {
+      const baseProbe = resolveHistoricalUsageRate(ing, date, transactions, null, qty);
+      const chosenTiming = purchaseTimings[id] || null;
+      if (baseProbe.status === 'needs_timing') {
+        timingPrompts.push({
+          ingredientId: id,
+          name: ing.name,
+          unit: ing.unit,
+          quantity: qty,
+          beforePurchaseRate: baseProbe.beforePurchaseRate,
+          afterPurchaseRate: baseProbe.afterPurchaseRate,
+          beforePurchaseAvailable: baseProbe.beforePurchaseAvailable,
+          sameDayPurchaseQty: baseProbe.sameDayPurchaseQty,
+        });
+      }
+      const rateRes = chosenTiming
+        ? resolveHistoricalUsageRate(ing, date, transactions, chosenTiming, qty)
+        : baseProbe;
+      const hasSameDayBeforeSaved =
+        chosenTiming === 'after_purchase' &&
+        transactions.some(
+          (t) =>
+            t.txn_type === 'usage' &&
+            t.ingredient_id === id &&
+            t.usage_date === date &&
+            t.purchase_timing === 'before_purchase',
+        );
+      if (hasSameDayBeforeSaved) {
+        if (!errors[id]) {
+          errors[id] = `Combined daily usage for ${ing.name} on ${date} spans a rate change (Before-purchase usage already saved today). Flagged for review.`;
+        }
+      } else if (rateRes.status === 'flagged' || rateRes.status === 'needs_timing') {
         if (!errors[id]) errors[id] = rateRes.reason;
       } else {
+        expectedRate = rateRes.rate;
+        purchaseTiming =
+          chosenTiming === 'before_purchase' || chosenTiming === 'after_purchase'
+            ? chosenTiming
+            : undefined;
         cost += Math.round(qty * rateRes.rate * 100) / 100;
       }
     }
-    items.push({ ingredientId: id, quantity: qty });
+    items.push({
+      ingredientId: id,
+      quantity: qty,
+      ...(purchaseTiming ? { purchaseTiming } : {}),
+      ...(expectedRate != null ? { expectedRate } : {}),
+    });
   }
   const existingCount = transactions.filter(
     (t) => t.txn_type === 'usage' && t.usage_date === date && (!meal || t.meal_type === meal),
@@ -97,7 +147,10 @@ export function LogUsageView() {
       return false;
     setDrafts(result.drafts);
     setScannedIds(Object.keys(result.drafts));
-    if (data.usageDate) setDate(data.usageDate);
+    if (data.usageDate) {
+      setDate(data.usageDate);
+      setPurchaseTimings({});
+    }
     setMeal(data.mealType || '');
     showToast(
       `Filled ${Object.keys(result.drafts).length} ingredient cells. Review the sheet before saving.`,
@@ -134,6 +187,7 @@ export function LogUsageView() {
       if (success) {
         setDrafts({});
         setScannedIds([]);
+        setPurchaseTimings({});
         setRemarks('');
       }
     } finally {
@@ -165,7 +219,10 @@ export function LogUsageView() {
               max={localDate()}
               required
               disabled={submitting}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setDate(e.target.value);
+                setPurchaseTimings({});
+              }}
             />
           </label>
           <label>
@@ -209,6 +266,19 @@ export function LogUsageView() {
             This date already has {existingCount} usage entries. Saving adds to the daily total.
           </p>
         )}
+        <SameDayTimingPanel
+          prompts={timingPrompts}
+          purchaseTimings={purchaseTimings}
+          disabled={!hasStockEditAccess || submitting}
+          onChange={(ingredientId, timing) =>
+            setPurchaseTimings((prev) => {
+              const next = { ...prev };
+              if (!timing) delete next[ingredientId];
+              else next[ingredientId] = timing;
+              return next;
+            })
+          }
+        />
         <IngredientSheet
           ingredients={ingredients}
           title="Daily Ingredient Usage"
@@ -237,6 +307,7 @@ export function LogUsageView() {
                 if (window.confirm('Clear the quantities in this unsaved sheet?')) {
                   setDrafts({});
                   setScannedIds([]);
+                  setPurchaseTimings({});
                   setRemarks('');
                 }
               }}

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Printer, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
+import { SameDayTimingPanel } from './SameDayTimingPanel';
 import {
   aggregateDailyUsage,
   evaluateDailyUsageEdit,
@@ -12,9 +13,10 @@ import {
   quantityToDraft,
   trackedSheetIngredients,
   withHistoricalIngredients,
+  type DailyUsageEditEvaluation,
   type QuantityDraft,
 } from '../lib/dailySheet';
-import type { MealType } from '../types';
+import type { MealType, PurchaseTimingInput } from '../types';
 
 export function DailyUsageView() {
   const {
@@ -31,6 +33,7 @@ export function DailyUsageView() {
   const [meal, setMeal] = useState<MealType | ''>('');
   const [search, setSearch] = useState('');
   const [editedDrafts, setEditedDrafts] = useState<Record<string, QuantityDraft> | null>(null);
+  const [purchaseTimings, setPurchaseTimings] = useState<Record<string, PurchaseTimingInput>>({});
   const [editedRemarks, setEditedRemarks] = useState<string | null>(null);
   const [correctionReason, setCorrectionReason] = useState('');
   const [submitting, setSubmitting] = useState<'quantities' | 'remarks' | null>(null);
@@ -52,7 +55,7 @@ export function DailyUsageView() {
   const activeDrafts = editedDrafts ?? savedDrafts;
   const activeRemarks = editedRemarks ?? savedRemarks;
 
-  const evaluation = hasStockEditAccess
+  const evaluation: DailyUsageEditEvaluation = hasStockEditAccess
     ? evaluateDailyUsageEdit(
         tracked,
         activeDrafts,
@@ -60,20 +63,24 @@ export function DailyUsageView() {
         entries,
         transactions,
         date,
+        purchaseTimings,
       )
     : {
         items: Object.entries(summary.quantities)
           .filter(([, qty]) => qty > 0)
           .map(([ingredientId, quantity]) => ({ ingredientId, quantity })),
         hasQuantityChanges: false,
+        hasTimingChanges: false,
         totalCost: summary.cost,
-        errors: {} as Record<string, string>,
-        flaggedItems: [] as { ingredientId: string; name: string; reason: string }[],
+        errors: {},
+        flaggedItems: [],
+        timingPrompts: [],
       };
 
   const errors = evaluation.errors;
   const hasError = Object.keys(errors).length > 0;
-  const hasQuantityEdits = evaluation.hasQuantityChanges || hasError;
+  const hasTimingEdits = evaluation.hasTimingChanges;
+  const hasQuantityEdits = evaluation.hasQuantityChanges || hasTimingEdits || hasError;
   const hasRemarkEdits = editedRemarks !== null && editedRemarks !== savedRemarks;
   const hasUnsavedChanges = hasQuantityEdits || hasRemarkEdits || Boolean(correctionReason.trim());
 
@@ -82,7 +89,9 @@ export function DailyUsageView() {
     return () => setUnsavedDraft('daily-usage', null);
   }, [hasUnsavedChanges, setUnsavedDraft]);
   const displayedCost =
-    hasStockEditAccess && evaluation.hasQuantityChanges ? evaluation.totalCost : summary.cost;
+    hasStockEditAccess && (evaluation.hasQuantityChanges || hasTimingEdits)
+      ? evaluation.totalCost
+      : summary.cost;
   const displayedCount = hasStockEditAccess
     ? evaluation.items.length
     : Object.keys(summary.quantities).length;
@@ -90,6 +99,7 @@ export function DailyUsageView() {
   const mealTaggedTypes = [...new Set(entries.map((e) => e.meal_type).filter(Boolean))];
   const clearDirty = () => {
     setEditedDrafts(null);
+    setPurchaseTimings({});
     setEditedRemarks(null);
     setCorrectionReason('');
   };
@@ -111,6 +121,15 @@ export function DailyUsageView() {
     if (submitting) return;
     const base = editedDrafts ?? savedDrafts;
     setEditedDrafts({ ...base, [id]: value });
+  };
+  const handleTimingChange = (ingredientId: string, timing: PurchaseTimingInput | '') => {
+    if (submitting) return;
+    setPurchaseTimings((prev) => {
+      const next = { ...prev };
+      if (!timing) delete next[ingredientId];
+      else next[ingredientId] = timing;
+      return next;
+    });
   };
   const handleRemarksChange = (value: string) => {
     if (submitting) return;
@@ -153,7 +172,7 @@ export function DailyUsageView() {
       );
       return;
     }
-    if (!evaluation.hasQuantityChanges) {
+    if (!evaluation.hasQuantityChanges && !hasTimingEdits) {
       showToast(
         hasRemarkEdits
           ? 'No quantity changes to save. Use Save Remarks to update plain-text notes.'
@@ -191,6 +210,7 @@ export function DailyUsageView() {
       });
       if (success) {
         setEditedDrafts(null);
+        setPurchaseTimings({});
         setCorrectionReason('');
       }
     } finally {
@@ -286,6 +306,14 @@ export function DailyUsageView() {
             {evaluation.flaggedItems.map((item) => `${item.name}: ${item.reason}`).join(' · ')}
           </div>
         )}
+        {hasStockEditAccess && (
+          <SameDayTimingPanel
+            prompts={evaluation.timingPrompts}
+            purchaseTimings={purchaseTimings}
+            disabled={Boolean(submitting)}
+            onChange={handleTimingChange}
+          />
+        )}
         <IngredientSheet
           ingredients={allIngredients}
           title={meal ? `${meal[0].toUpperCase() + meal.slice(1)} Usage` : 'Daily Stock Usage'}
@@ -315,18 +343,19 @@ export function DailyUsageView() {
           <div className="sheet-save-bar no-print">
             <div className="space-y-1">
               <strong>
-                {displayedCount} ingredients {evaluation.hasQuantityChanges ? 'in edited sheet' : 'saved'}
+                {displayedCount} ingredients{' '}
+                {evaluation.hasQuantityChanges || hasTimingEdits ? 'in edited sheet' : 'saved'}
               </strong>
               <span>
                 {evaluation.flaggedItems.length > 0
                   ? 'Resolve flagged historical rates before saving quantities'
-                  : evaluation.hasQuantityChanges
+                  : evaluation.hasQuantityChanges || hasTimingEdits
                     ? `Updated usage cost ${formatMoney(evaluation.totalCost)} (using recorded rates)`
                     : hasRemarkEdits
                       ? 'Remarks are plain text — click Save Remarks to update notes only'
                       : 'Edit quantities for Save Changes, or edit Remarks and click Save Remarks'}
               </span>
-              {evaluation.hasQuantityChanges && (
+              {(evaluation.hasQuantityChanges || hasTimingEdits) && (
                 <label className="mt-2 flex flex-col gap-1 text-xs text-[#4b5550]">
                   <span>Correction reason (optional, logged to audit)</span>
                   <input

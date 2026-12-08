@@ -35,6 +35,8 @@ export interface Ingredient {
 
 export type TransactionType = 'purchase' | 'usage' | 'adjustment';
 export type MealType = 'breakfast' | 'lunch' | 'dinner';
+export type PurchaseTiming = 'before_purchase' | 'after_purchase';
+export type PurchaseTimingInput = PurchaseTiming | 'spans_rate_change' | '';
 
 export interface StockTransaction {
   id: string;
@@ -44,6 +46,7 @@ export interface StockTransaction {
   entered_quantity?: number | null; // packaging quantity if non-base unit was used (e.g. 2)
   entered_unit?: string | null; // packaging unit name (e.g. "25 kg Bag")
   unit_price?: number | null; // recorded unit rate at transaction time
+  purchase_timing?: PurchaseTiming | null; // confirmed timing when a rate-changing purchase shares usage_date
   total_cost: number;
   usage_date: string; // YYYY-MM-DD (Asia/Kolkata), or '' if flagged as unreliable
   date_flagged?: boolean;

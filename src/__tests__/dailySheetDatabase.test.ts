@@ -931,6 +931,205 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
     }
   });
 
+  it('handles same-day purchase timing, U_before-only post-purchase average (77.78 vs 75), stale rate rollback, and batch receipt reconciliation in isolated Postgres', async () => {
+    const pricingSql = readFileSync(
+      new URL('../../scripts/sql/backdated_usage_pricing_fix.sql', import.meta.url),
+      'utf8',
+    );
+    await liveDb.exec(pricingSql);
+
+    // Clear initial seed so dates & ledger match the exact scenarios cleanly.
+    await liveDb.exec(
+      'truncate audit_log, stock_transactions, mess_entry_batches, daily_sheet_remarks cascade;',
+    );
+    await liveQuery('update public.ingredients set current_price = 50 where id = $1', [rice]);
+
+    // Scenario 1: 10 kg @ ₹50 on 2026-11-18, then same-day purchase 10 kg @ ₹1,000 on 2026-11-19 -> ₹75/kg
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 500 }], 'purchase', crypto.randomUUID(), '2026-11-18', 'V1');
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 1000 }], 'purchase', crypto.randomUUID(), '2026-11-19', 'V2');
+
+    // Unknown ordering (no purchase_timing) must fail cleanly without changing stock or ledger
+    await expect(
+      liveSave([{ ingredient_id: rice, quantity: 3 }], 'usage', crypto.randomUUID(), '2026-11-19'),
+    ).rejects.toThrow(/Purchase timing required/i);
+    expect(await liveStock()).toBe(20);
+
+    // Unlogged ingredient added via update_daily_usage without timing on 2026-11-19 must also fail cleanly
+    await expect(
+      liveQuery('select public.update_daily_usage($1,$2,$3::jsonb,null,null,$4) as result', [
+        crypto.randomUUID(),
+        '2026-11-19',
+        JSON.stringify([{ ingredient_id: rice, quantity: 3 }]),
+        'Unconfirmed timing',
+      ]),
+    ).rejects.toThrow(/Purchase timing required/i);
+    expect(await liveStock()).toBe(20);
+
+    // Spans rate change must flag for review
+    await expect(
+      liveSave(
+        [{ ingredient_id: rice, quantity: 3, purchase_timing: 'spans_rate_change' }],
+        'usage',
+        crypto.randomUUID(),
+        '2026-11-19',
+      ),
+    ).rejects.toThrow(/spans a same-day rate change/i);
+
+    // Pre-delivery limit check: > 10 kg before_purchase must flag
+    await expect(
+      liveSave(
+        [{ ingredient_id: rice, quantity: 11, purchase_timing: 'before_purchase' }],
+        'usage',
+        crypto.randomUUID(),
+        '2026-11-19',
+      ),
+    ).rejects.toThrow(/exceeds available pre-delivery stock/i);
+
+    // Stale expected_rate concurrency check: passing 50 for after_purchase (authoritative 75) rolls back cleanly
+    await expect(
+      liveSave(
+        [{ ingredient_id: rice, quantity: 3, purchase_timing: 'after_purchase', expected_rate: 50 }],
+        'usage',
+        crypto.randomUUID(),
+        '2026-11-19',
+      ),
+    ).rejects.toThrow(/Ledger rate for Rice on 2026-11-19 changed/i);
+    expect(await liveStock()).toBe(20);
+
+    // Reproduction of prompt scenario: 3 kg after_purchase -> ₹75/kg = ₹225, 17 kg remaining, idempotent retry + get_mess_batch_receipt
+    const afterBatchId = crypto.randomUUID();
+    const afterRes = await liveSave(
+      [{ ingredient_id: rice, quantity: 3, purchase_timing: 'after_purchase', expected_rate: 75 }],
+      'usage',
+      afterBatchId,
+      '2026-11-19',
+    );
+    expect(Number(afterRes[0].result.transactions[0].unit_price)).toBe(75);
+    expect(Number(afterRes[0].result.transactions[0].total_cost)).toBe(225);
+    expect(afterRes[0].result.transactions[0].purchase_timing).toBe('after_purchase');
+    expect(await liveStock()).toBe(17);
+
+    // Simulating lost response after commit: even if another purchase changes price afterwards,
+    // both get_mess_batch_receipt and retrying afterBatchId return committed receipt without second deduction.
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 1200 }], 'purchase', crypto.randomUUID(), '2026-11-20', 'V3');
+    const receiptCheck = (
+      await liveQuery('select public.get_mess_batch_receipt($1) as rec', [afterBatchId])
+    )[0].rec;
+    expect(receiptCheck.committed).toBe(true);
+    expect(Number(receiptCheck.result.transactions[0].total_cost)).toBe(225);
+
+    const missingCheck = (
+      await liveQuery('select public.get_mess_batch_receipt($1) as rec', [crypto.randomUUID()])
+    )[0].rec;
+    expect(missingCheck.committed).toBe(false);
+
+    await liveSave(
+      [{ ingredient_id: rice, quantity: 3, purchase_timing: 'after_purchase', expected_rate: 75 }],
+      'usage',
+      afterBatchId,
+      '2026-11-19',
+    );
+    expect(await liveStock()).toBe(27); // 17 + 10 from 2026-11-20 purchase; NO second 3 kg deduction
+
+    // Scenario 2a (Prompt 10 Ordering A): 2 kg BEFORE delivery + 10 @ ₹1,000 -> post-purchase avg = ₹77.78/kg
+    await liveDb.exec('truncate audit_log, stock_transactions, mess_entry_batches, daily_sheet_remarks cascade;');
+    await liveQuery('update public.ingredients set current_price = 50 where id = $1', [rice]);
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 500 }], 'purchase', crypto.randomUUID(), '2026-11-18', 'V1');
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 1000 }], 'purchase', crypto.randomUUID(), '2026-11-19', 'V2');
+
+    // Save 2 kg before_purchase after delivery was already entered -> must price at ₹50 and recalculate latest current_price to ₹77.78
+    const beforeRes = await liveSave(
+      [{ ingredient_id: rice, quantity: 2, purchase_timing: 'before_purchase', expected_rate: 50 }],
+      'usage',
+      crypto.randomUUID(),
+      '2026-11-19',
+    );
+    expect(Number(beforeRes[0].result.transactions[0].unit_price)).toBe(50);
+    expect(Number(beforeRes[0].result.transactions[0].total_cost)).toBe(100);
+    expect(beforeRes[0].result.transactions[0].purchase_timing).toBe('before_purchase');
+    expect(Number(beforeRes[0].result.ingredients[0].current_price)).toBe(77.78);
+    expect(
+      Number(
+        (
+          await liveQuery(
+            'select public.resolve_historical_usage_rate($1,$2::date,$3,$4,$5)::float as r',
+            [rice, '2026-11-20', 18, 77.78, 'Rice'],
+          )
+        )[0].r,
+      ),
+    ).toBe(77.78);
+
+    // Trying to ALSO add after_purchase on same day in record_mess_batch (combined daily quantity spans rate change) -> rejected
+    await expect(
+      liveSave(
+        [{ ingredient_id: rice, quantity: 1, purchase_timing: 'after_purchase' }],
+        'usage',
+        crypto.randomUUID(),
+        '2026-11-19',
+      ),
+    ).rejects.toThrow(/spans a rate change/i);
+
+    // Scenario 2b (Prompt 10 Ordering B): 2 kg AFTER delivery + 10 @ ₹1,000 -> post-purchase avg stays ₹75/kg
+    await liveDb.exec('truncate audit_log, stock_transactions, mess_entry_batches, daily_sheet_remarks cascade;');
+    await liveQuery('update public.ingredients set current_price = 50 where id = $1', [rice]);
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 500 }], 'purchase', crypto.randomUUID(), '2026-11-18', 'V1');
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 1000 }], 'purchase', crypto.randomUUID(), '2026-11-19', 'V2');
+
+    const post2Res = await liveSave(
+      [{ ingredient_id: rice, quantity: 2, purchase_timing: 'after_purchase', expected_rate: 75 }],
+      'usage',
+      crypto.randomUUID(),
+      '2026-11-19',
+    );
+    expect(Number(post2Res[0].result.transactions[0].unit_price)).toBe(75);
+    expect(Number(post2Res[0].result.transactions[0].total_cost)).toBe(150);
+    expect(Number(post2Res[0].result.ingredients[0].current_price)).toBe(75);
+    expect(
+      Number(
+        (
+          await liveQuery(
+            'select public.resolve_historical_usage_rate($1,$2::date,$3,$4,$5)::float as r',
+            [rice, '2026-11-20', 18, 75, 'Rice'],
+          )
+        )[0].r,
+      ),
+    ).toBe(75);
+
+    // Scenario 3: Adding previously unlogged Ghee via update_daily_usage on a same-day purchase date
+    await liveSave([{ ingredient_id: sugar, quantity: 10, total_cost: 500 }], 'purchase', crypto.randomUUID(), '2026-11-18', 'G1');
+    await liveSave([{ ingredient_id: sugar, quantity: 10, total_cost: 1000 }], 'purchase', crypto.randomUUID(), '2026-11-19', 'G2');
+    const dailyEditRes = (
+      await liveQuery('select public.update_daily_usage($1,$2,$3::jsonb,null,null,$4) as result', [
+        crypto.randomUUID(),
+        '2026-11-19',
+        JSON.stringify([
+          { ingredient_id: rice, quantity: 2 },
+          { ingredient_id: sugar, quantity: 3, purchase_timing: 'after_purchase', expected_rate: 75 },
+        ]),
+        'Add unlogged same-day Ghee',
+      ])
+    )[0].result;
+    const addedGhee = dailyEditRes.transactions.find((t: any) => t.ingredient_id === sugar);
+    expect(Number(addedGhee.unit_price)).toBe(75);
+    expect(Number(addedGhee.total_cost)).toBe(225);
+    expect(addedGhee.purchase_timing).toBe('after_purchase');
+
+    // Scenario 4: Same-day purchase with NO rate change auto-resolves silently; older untimed row flags on same day
+    await liveSave([{ ingredient_id: sugar, quantity: 10, total_cost: 750 }], 'purchase', crypto.randomUUID(), '2026-11-25', 'G-same');
+    const sameRateUsage = await liveSave([{ ingredient_id: sugar, quantity: 2 }], 'usage', crypto.randomUUID(), '2026-11-25');
+    expect(Number(sameRateUsage[0].result.transactions[0].unit_price)).toBe(75);
+
+    // Insert legacy untimed usage on a rate-changing purchase day (2026-11-26: 10 @ ₹1,000 raises Ghee from ₹75 -> higher rate)
+    await liveSave([{ ingredient_id: sugar, quantity: 10, total_cost: 1250 }], 'purchase', crypto.randomUUID(), '2026-11-26', 'G-up');
+    await liveQuery(
+      "insert into stock_transactions(ingredient_id,txn_type,quantity,unit_price,total_cost,usage_date,purchase_timing,created_by) values($1,'usage',-1,75,75,'2026-11-26',null,$2)",
+      [sugar, admin],
+    );
+    await expect(
+      liveSave([{ ingredient_id: sugar, quantity: 1, purchase_timing: 'after_purchase' }], 'usage', crypto.randomUUID(), '2026-11-26'),
+    ).rejects.toThrow(/lacks confirmed Before\/After purchase timing/i);
+  });
+
   it('applies stock_handovers_migration.sql idempotently and enforces strict read-only permissions for coordinators and incharges', async () => {
     const handoverSql = readFileSync(
       new URL('../../scripts/sql/stock_handovers_migration.sql', import.meta.url),

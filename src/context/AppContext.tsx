@@ -5,6 +5,7 @@ import {
   CoordinatorAccessLevel,
   Ingredient,
   IngredientCategory,
+  PurchaseTiming,
   StockTransaction,
   StockHandoverRecord,
   DailyExpenditureSummary,
@@ -17,7 +18,15 @@ import {
   UnitConversion,
 } from '../types';
 import { createClient } from '@supabase/supabase-js';
-import { saveStockBatch, saveDailyUsageEdit, saveDailyRemarksEdit, type StockBatch } from '../lib/stockBatch';
+import {
+  BatchReconfirmRequiredError,
+  reconcilePendingBatch,
+  saveDailyRemarksEdit,
+  saveDailyUsageEdit,
+  saveStockBatch,
+  wasReceiptReconciled,
+  type StockBatch,
+} from '../lib/stockBatch';
 import {
   classifyHandoverFetchError,
   normalizeSupabaseHandoverRecord,
@@ -101,6 +110,8 @@ interface AppContextType {
       quantity: number;
       enteredQuantity?: number | null;
       enteredUnit?: string | null;
+      purchaseTiming?: PurchaseTiming | null;
+      expectedRate?: number | null;
     }[];
     usageDate: string;
     mealType?: 'breakfast' | 'lunch' | 'dinner' | '';
@@ -111,6 +122,8 @@ interface AppContextType {
     items: {
       ingredientId: string;
       quantity: number;
+      purchaseTiming?: PurchaseTiming | null;
+      expectedRate?: number | null;
     }[];
     usageDate: string;
     mealType?: 'breakfast' | 'lunch' | 'dinner' | '';
@@ -182,6 +195,10 @@ export function normalizeSupabaseTransaction(
     date_flagged: resolvedDate.flagged || undefined,
     date_issue_reason: resolvedDate.reason || undefined,
     meal_type: (row.meal_type as MealType) || null,
+    purchase_timing:
+      row.purchase_timing === 'before_purchase' || row.purchase_timing === 'after_purchase'
+        ? row.purchase_timing
+        : null,
     vendor: row.vendor || null,
     reason: row.reason || null,
     created_at: row.created_at ?? '',
@@ -381,6 +398,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // =========================================================================
   // CORE SUPABASE DATA FETCHING
   // =========================================================================
+  const profileIdRef = useRef<string>(profile?.id || '');
+  profileIdRef.current = profile?.id || '';
+
   const refreshDataFromSupabase = useCallback(async () => {
     const client = getSupabase();
     let hasSession = Boolean(sessionStorage.getItem('mess_profile'));
@@ -408,6 +428,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCredentialSource(creds.source);
 
     try {
+      let activeProfileId = profileIdRef.current;
+      if (!activeProfileId) {
+        try {
+          activeProfileId = JSON.parse(sessionStorage.getItem('mess_profile') || 'null')?.id || '';
+        } catch {
+          activeProfileId = '';
+        }
+      }
+      if (activeProfileId) {
+        const identity = `${creds.url}:${activeProfileId}`;
+        for (const kind of ['usage', 'usage_edit', 'purchase'] as const) {
+          try {
+            const rec = await reconcilePendingBatch(client, identity, kind, sessionStorage);
+            if (rec.status === 'committed') {
+              showToast(
+                'Your previous timed-out save had already completed — refreshed ledger without deducting twice.',
+              );
+            } else if (rec.status === 'not_committed') {
+              showToast(
+                'Your earlier timed-out save did not go through. Review the refreshed sheet and save again to confirm.',
+                true,
+              );
+            }
+          } catch (recErr) {
+            console.warn(`Pending batch reconciliation note (${kind}):`, recErr);
+          }
+        }
+      }
+
       // 1. Fetch Ingredients table (contains name_telugu) and current stock view
       const { data: tableData, error: tableErr } = await client
         .from('ingredients')
@@ -1277,6 +1326,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // STOCK AND REGISTER MUTATIONS
   // =========================================================================
 
+  const applyChangedIngredients = (rows: any[]) => {
+    const changed = new Map(rows.map((row) => [String(row.id), row]));
+    setIngredients((prev) =>
+      prev.map((ing) => {
+        const row = changed.get(ing.ingredient_id);
+        return row
+          ? {
+              ...ing,
+              current_stock: Number(row.current_stock),
+              current_price: Number(row.current_price),
+            }
+          : ing;
+      }),
+    );
+  };
+
   // Save ledger and stock together; update local state only from a confirmed receipt.
   const recordStockBatch = async (batch: StockBatch) => {
     const allowed = new Set(trackedSheetIngredients(ingredients).map(i => i.ingredient_id));
@@ -1284,11 +1349,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!profile || !hasStockEditAccess) { showToast('Your account has view-only access.',true); return false; }
     try {
       const result = await saveStockBatch(getSupabase(),batch,`${getActiveCredentials().url}:${profile.id}`,sessionStorage);
-      const changed = new Map(result.ingredients.map(row => [String(row.id),row]));
-      setIngredients(prev => prev.map(ing => {
-        const row = changed.get(ing.ingredient_id);
-        return row ? { ...ing, current_stock:Number(row.current_stock), current_price:Number(row.current_price) } : ing;
-      }));
+      applyChangedIngredients(result.ingredients);
       const saved: StockTransaction[] = result.transactions.map((row) =>
         normalizeSupabaseTransaction(
           row,
@@ -1300,12 +1361,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (batch.kind === 'usage' && batch.remarks?.trim()) {
         setDailySheetRemarks(prev => ({ ...prev, [batch.usageDate]: batch.remarks!.replace(/\n+$/, '') }));
       }
-      showToast(batch.kind === 'usage' ? 'Usage saved. Stock has been updated.' : 'Purchase saved. Stock has been updated.');
+      showToast(
+        wasReceiptReconciled(result)
+          ? 'Recovered your previous timed-out save — stock updated without deducting twice.'
+          : batch.kind === 'usage'
+            ? 'Usage saved. Stock has been updated.'
+            : 'Purchase saved. Stock has been updated.',
+      );
       // The receipt has already confirmed the save; refresh summaries and other users' changes.
       void refreshDataFromSupabase();
       return true;
     } catch (error: any) {
-      showToast(error.message || 'The save could not be confirmed. Retry this unchanged sheet.',true);
+      const message =
+        error?.message || 'The save could not be confirmed. Retry this unchanged sheet.';
+      showToast(message, true);
+      if (
+        error instanceof BatchReconfirmRequiredError ||
+        /^(Ledger rate for |Your earlier timed-out save)/.test(message)
+      ) {
+        void refreshDataFromSupabase();
+      }
       return false;
     }
   };
@@ -1342,19 +1417,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         `${getActiveCredentials().url}:${profile.id}`,
         sessionStorage,
       );
-      const changed = new Map(result.ingredients.map((row) => [String(row.id), row]));
-      setIngredients((prev) =>
-        prev.map((ing) => {
-          const row = changed.get(ing.ingredient_id);
-          return row
-            ? {
-                ...ing,
-                current_stock: Number(row.current_stock),
-                current_price: Number(row.current_price),
-              }
-            : ing;
-        }),
-      );
+      applyChangedIngredients(result.ingredients);
       const deletedSet = new Set(result.deleted_ids.map(String));
       const saved: StockTransaction[] = result.transactions.map((row) =>
         normalizeSupabaseTransaction(
@@ -1393,14 +1456,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           };
         });
       }
-      showToast('Daily usage updated. Stock has been recalculated.');
+      showToast(
+        wasReceiptReconciled(result)
+          ? 'Recovered your previous timed-out save — stock updated without deducting twice.'
+          : 'Daily usage updated. Stock has been recalculated.',
+      );
       void refreshDataFromSupabase();
       return true;
     } catch (error: any) {
-      showToast(
-        error.message || 'Could not update daily usage. Retry your unchanged changes.',
-        true,
-      );
+      const message =
+        error?.message || 'Could not update daily usage. Retry your unchanged changes.';
+      showToast(message, true);
+      if (
+        error instanceof BatchReconfirmRequiredError ||
+        /^(Ledger rate for |Your earlier timed-out save)/.test(message)
+      ) {
+        void refreshDataFromSupabase();
+      }
       return false;
     }
   };

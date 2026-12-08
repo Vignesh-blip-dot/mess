@@ -488,11 +488,13 @@ describe('historical pricing resolution and plain-text remarks', () => {
     expect(resolveHistoricalUsageRate(cleanIng, '2026-11-20', txns)).toEqual({
       status: 'ok',
       rate: 50,
+      needsTimingChoice: false,
     });
     // Current-date Nov 22 entry after Nov 21 purchase resolves to ₹75/kg
     expect(resolveHistoricalUsageRate(cleanIng, '2026-11-22', txns)).toEqual({
       status: 'ok',
       rate: 75,
+      needsTimingChoice: false,
     });
 
     // Missing price history before Nov 21 purchase (no Nov 18 purchase and un-ledgered opening stock)
@@ -501,8 +503,32 @@ describe('historical pricing resolution and plain-text remarks', () => {
       'flagged',
     );
 
-    // Same-day price-changing purchase on Nov 21 makes ordering ambiguous unless zero stock beforehand
-    expect(resolveHistoricalUsageRate(cleanIng, '2026-11-21', txns).status).toBe('flagged');
+    // Same-day price-changing purchase on Nov 21 prompts for Before/After timing when untimed
+    const sameDayPrompt = resolveHistoricalUsageRate(cleanIng, '2026-11-21', txns, null, 3);
+    expect(sameDayPrompt).toMatchObject({
+      status: 'needs_timing',
+      needsTimingChoice: true,
+      beforePurchaseRate: 50,
+      afterPurchaseRate: 75,
+      beforePurchaseAvailable: 10,
+      sameDayPurchaseQty: 10,
+    });
+
+    // After purchase -> ₹75/kg, Before purchase -> ₹50/kg, excess Before or Spans -> flagged
+    expect(resolveHistoricalUsageRate(cleanIng, '2026-11-21', txns, 'after_purchase', 3)).toMatchObject({
+      status: 'ok',
+      rate: 75,
+    });
+    expect(resolveHistoricalUsageRate(cleanIng, '2026-11-21', txns, 'before_purchase', 3)).toMatchObject({
+      status: 'ok',
+      rate: 50,
+    });
+    expect(resolveHistoricalUsageRate(cleanIng, '2026-11-21', txns, 'before_purchase', 12).status).toBe(
+      'flagged',
+    );
+    expect(resolveHistoricalUsageRate(cleanIng, '2026-11-21', txns, 'spans_rate_change', 3).status).toBe(
+      'flagged',
+    );
 
     // IST boundary: Nov 19 19:00 UTC = Nov 20 00:30 IST counts as Nov 20 purchase
     const midnightPurchase: StockTransaction = {
@@ -517,6 +543,164 @@ describe('historical pricing resolution and plain-text remarks', () => {
     };
     expect(
       resolveHistoricalUsageRate(cleanIng, '2026-11-19', [nov18Purchase, midnightPurchase]),
-    ).toEqual({ status: 'ok', rate: 50 });
+    ).toEqual({ status: 'ok', rate: 50, needsTimingChoice: false });
+  });
+
+  it('calculates post-purchase weighted average using only confirmed before-purchase usage and supports DailyUsageView edits', () => {
+    const rice = { ...ingredient('Rice', 'rice-1'), current_stock: 18, current_price: 77.78 };
+    const pBeforeDay: StockTransaction = {
+      id: 'p1',
+      ingredient_id: rice.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 10,
+      total_cost: 500,
+      usage_date: '2026-11-20',
+      created_at: '2026-11-20T08:00:00Z',
+      created_by: 'u1',
+    };
+    const pSameDay: StockTransaction = {
+      id: 'p2',
+      ingredient_id: rice.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 10,
+      total_cost: 1000,
+      usage_date: '2026-11-21',
+      created_at: '2026-11-21T10:00:00Z',
+      created_by: 'u1',
+    };
+
+    // Ordering A: 2 kg confirmed before_purchase -> post-purchase rate = (8*50 + 1000)/18 = ₹77.78/kg
+    const beforeUsage: StockTransaction = {
+      id: 'u-before',
+      ingredient_id: rice.ingredient_id,
+      txn_type: 'usage',
+      quantity: -2,
+      unit_price: 50,
+      total_cost: 100,
+      usage_date: '2026-11-21',
+      purchase_timing: 'before_purchase',
+      created_at: '2026-11-21T07:00:00Z',
+      created_by: 'u1',
+    };
+    const resAfterBefore = resolveHistoricalUsageRate(
+      rice,
+      '2026-11-22',
+      [pBeforeDay, beforeUsage, pSameDay],
+    );
+    expect(resAfterBefore).toEqual({ status: 'ok', rate: 77.78, needsTimingChoice: false });
+
+    // Ordering B: 2 kg confirmed after_purchase -> post-purchase rate stays (10*50 + 1000)/20 = ₹75/kg
+    const afterUsage: StockTransaction = {
+      id: 'u-after',
+      ingredient_id: rice.ingredient_id,
+      txn_type: 'usage',
+      quantity: -2,
+      unit_price: 75,
+      total_cost: 150,
+      usage_date: '2026-11-21',
+      purchase_timing: 'after_purchase',
+      created_at: '2026-11-21T18:00:00Z',
+      created_by: 'u1',
+    };
+    const resAfterPost = resolveHistoricalUsageRate(
+      { ...rice, current_price: 75 },
+      '2026-11-22',
+      [pBeforeDay, pSameDay, afterUsage],
+    );
+    expect(resAfterPost).toEqual({ status: 'ok', rate: 75, needsTimingChoice: false });
+
+    // Older untimed usage entry on same day as rate-changing purchase flags reliably instead of guessing
+    const untimedUsage: StockTransaction = {
+      ...afterUsage,
+      id: 'u-untimed',
+      purchase_timing: null,
+    };
+    expect(
+      resolveHistoricalUsageRate(
+        { ...rice, current_price: 75 },
+        '2026-11-21',
+        [pBeforeDay, pSameDay, untimedUsage],
+        'after_purchase',
+        1,
+      ).status,
+    ).toBe('flagged');
+
+    // Same-day purchase without rate change (₹50/kg + ₹50/kg) auto-resolves silently
+    const sameRatePurchase: StockTransaction = {
+      ...pSameDay,
+      id: 'p-same-rate',
+      total_cost: 500,
+    };
+    expect(
+      resolveHistoricalUsageRate(
+        { ...rice, current_stock: 20, current_price: 50 },
+        '2026-11-21',
+        [pBeforeDay, sameRatePurchase],
+      ),
+    ).toEqual({ status: 'ok', rate: 50, needsTimingChoice: false });
+
+    // Multiple rate-changing purchases on same day -> flagged
+    const secondRateChangePurchase: StockTransaction = {
+      ...pSameDay,
+      id: 'p-multi-2',
+      quantity: 5,
+      total_cost: 600,
+    };
+    expect(
+      resolveHistoricalUsageRate(
+        { ...rice, current_stock: 25 },
+        '2026-11-21',
+        [pBeforeDay, pSameDay, secondRateChangePurchase],
+        'after_purchase',
+        1,
+      ).status,
+    ).toBe('flagged');
+
+    // DailyUsageView evaluation for adding previously unlogged ingredient on rate-changing day
+    const riceToday = { ...ingredient('Rice', 'rice-1'), current_stock: 20, current_price: 75 };
+    const missingTimingEval = evaluateDailyUsageEdit(
+      [riceToday],
+      { [riceToday.ingredient_id]: { major: '3', minor: '' } },
+      {},
+      [],
+      [pBeforeDay, pSameDay],
+      '2026-11-21',
+    );
+    expect(missingTimingEval.timingPrompts).toHaveLength(1);
+    expect(missingTimingEval.errors[riceToday.ingredient_id]).toMatch(/Before purchase.*After purchase/i);
+
+    const confirmedAfterEval = evaluateDailyUsageEdit(
+      [riceToday],
+      { [riceToday.ingredient_id]: { major: '3', minor: '' } },
+      {},
+      [],
+      [pBeforeDay, pSameDay],
+      '2026-11-21',
+      { [riceToday.ingredient_id]: 'after_purchase' },
+    );
+    expect(confirmedAfterEval.errors).toEqual({});
+    expect(confirmedAfterEval.totalCost).toBe(225);
+    expect(confirmedAfterEval.items).toEqual([
+      {
+        ingredientId: riceToday.ingredient_id,
+        quantity: 3,
+        purchaseTiming: 'after_purchase',
+        expectedRate: 75,
+      },
+    ]);
+
+    // DailyUsageView editing an existing untimed row on a rate-changing purchase day prompts timing
+    const untimedEditEval = evaluateDailyUsageEdit(
+      [{ ...riceToday, current_stock: 18 }],
+      { [riceToday.ingredient_id]: { major: '3', minor: '' } },
+      { [riceToday.ingredient_id]: 2 },
+      [untimedUsage],
+      [pBeforeDay, pSameDay, untimedUsage],
+      '2026-11-21',
+      { [riceToday.ingredient_id]: 'after_purchase' },
+    );
+    expect(untimedEditEval.timingPrompts[0]?.isExistingUntimed).toBe(true);
+    expect(untimedEditEval.errors).toEqual({});
+    expect(untimedEditEval.totalCost).toBe(225);
   });
 });
