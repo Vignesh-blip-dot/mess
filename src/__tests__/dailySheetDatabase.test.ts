@@ -699,6 +699,14 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
 
   it('preserves historical rates (₹200 -> ₹120, +2 kg stock, keeps ₹60 price & untouched rows) and plain-text remarks in live dynamic-stock schema', async () => {
     const oldDate = (await liveQuery('select ($1::date - 7)::text as d', [liveToday]))[0].d;
+    await liveQuery(
+      "update stock_transactions set usage_date = $2::date - 1, total_cost = 400 where ingredient_id = $1 and txn_type = 'purchase'",
+      [rice, oldDate],
+    );
+    await liveQuery(
+      "update stock_transactions set usage_date = $2::date - 1 where ingredient_id = $1 and txn_type = 'purchase'",
+      [sugar, oldDate],
+    );
     await liveQuery("update ingredients set current_price = 40 where id = $1", [rice]);
     await liveSave([{ ingredient_id: rice, quantity: 5 }, { ingredient_id: sugar, quantity: 1 }], 'usage', crypto.randomUUID(), oldDate);
     const untouchedSugarId = (
@@ -798,5 +806,163 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
     expect(
       Number((await liveQuery('select total_expenditure::float as exp from daily_expenditure_summary where usage_date=$1', [liveToday]))[0].exp),
     ).toBe(50);
+  });
+
+  it('prices first-time backdated usage using historical moving weighted-average (₹150 vs ₹225), handles current-date ₹75, preserves later corrections, rejects missing/ambiguous history atomically, and stays retry-safe across IST boundaries', async () => {
+    // Re-apply standalone migration script to verify idempotency and exact function signatures
+    const backdatedSql = readFileSync(
+      new URL('../../scripts/sql/backdated_usage_pricing_fix.sql', import.meta.url),
+      'utf8',
+    );
+    await liveDb.exec(backdatedSql);
+    await liveDb.exec(backdatedSql);
+
+    // Replace seeded purchases with explicit Nov 18 (10 kg @ ₹500 => ₹50/kg) and Nov 21 (10 kg @ ₹1000 => ₹75/kg)
+    await liveDb.exec('truncate stock_transactions, mess_entry_batches, daily_sheet_remarks cascade');
+    await liveQuery("update ingredients set current_price = 0 where id in ($1, $2)", [rice, sugar]);
+
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 500 }], 'purchase', crypto.randomUUID(), '2026-11-18', 'Vendor A');
+    expect(Number((await liveQuery('select current_price::float as p from ingredients where id=$1', [rice]))[0].p)).toBe(50);
+
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 1000 }], 'purchase', crypto.randomUUID(), '2026-11-21', 'Vendor B');
+    expect(Number((await liveQuery('select current_price::float as p from ingredients where id=$1', [rice]))[0].p)).toBe(75);
+    expect(await liveStock()).toBe(20);
+
+    // 1. First-time backdated usage on 2026-11-20 for 3 kg MUST save ₹150 (3 * 50), NOT ₹225 (3 * 75), without altering current_price (75)
+    const nov20BatchId = crypto.randomUUID();
+    const nov20Res = await liveSave(
+      [{ ingredient_id: rice, quantity: 3 }],
+      'usage',
+      nov20BatchId,
+      '2026-11-20',
+    );
+    expect(Number(nov20Res[0].result.transactions[0].unit_price)).toBe(50);
+    expect(Number(nov20Res[0].result.transactions[0].total_cost)).toBe(150);
+    expect(Number((await liveQuery('select current_price::float as p from ingredients where id=$1', [rice]))[0].p)).toBe(75);
+    expect(await liveStock()).toBe(17);
+
+    // Retry of same record_mess_batch p_batch_id causes zero second deduction
+    await liveSave([{ ingredient_id: rice, quantity: 3 }], 'usage', nov20BatchId, '2026-11-20');
+    expect(await liveStock()).toBe(17);
+    expect(
+      Number((await liveQuery("select count(*) as n from stock_transactions where ingredient_id=$1 and usage_date='2026-11-20' and txn_type='usage'", [rice]))[0].n),
+    ).toBe(1);
+
+    // 2. Current-date first-time usage on 2026-11-22 (2 kg) saves at current weighted-average ₹75/kg => ₹150
+    await liveSave([{ ingredient_id: rice, quantity: 2 }], 'usage', crypto.randomUUID(), '2026-11-22');
+    expect(
+      (await liveQuery("select unit_price::float as up, total_cost::float as c from stock_transactions where ingredient_id=$1 and usage_date='2026-11-22' and txn_type='usage'", [rice]))[0],
+    ).toEqual({ up: 75, c: 150 });
+    expect(await liveStock()).toBe(15);
+
+    // 3. Quantity correction on 2026-11-20 (3 kg -> 4 kg) preserves historical ₹50/kg rate => ₹200
+    await liveQuery('select public.update_daily_usage($1,$2,$3::jsonb,null,null,$4) as result', [
+      crypto.randomUUID(),
+      '2026-11-20',
+      JSON.stringify([{ ingredient_id: rice, quantity: 4 }]),
+      'Correction at historical rate',
+    ]);
+    expect(
+      (await liveQuery("select unit_price::float as up, total_cost::float as c from stock_transactions where ingredient_id=$1 and usage_date='2026-11-20' and txn_type='usage'", [rice]))[0],
+    ).toEqual({ up: 50, c: 200 });
+    expect(await liveStock()).toBe(14);
+
+    // Later purchase on 2026-11-23 must not reprice past usage on 2026-11-20
+    await liveSave([{ ingredient_id: rice, quantity: 10, total_cost: 1000 }], 'purchase', crypto.randomUUID(), '2026-11-23', 'Vendor C');
+    expect(
+      Number((await liveQuery("select total_cost::float as c from stock_transactions where ingredient_id=$1 and usage_date='2026-11-20' and txn_type='usage'", [rice]))[0].c),
+    ).toBe(200);
+
+    // 4. Atomic rejection on multi-item batch when second ingredient lacks history before date
+    // Give Ghee (sugar id) a purchase ONLY on 2026-11-25, then try saving [Rice 1 kg, Ghee 1 kg] on 2026-11-19
+    await liveSave([{ ingredient_id: sugar, quantity: 5, total_cost: 3000 }], 'purchase', crypto.randomUUID(), '2026-11-25', 'Vendor D');
+    const stockBeforeReject = await liveStock();
+    await expect(
+      liveSave(
+        [
+          { ingredient_id: rice, quantity: 1 },
+          { ingredient_id: sugar, quantity: 1 },
+        ],
+        'usage',
+        crypto.randomUUID(),
+        '2026-11-19',
+      ),
+    ).rejects.toThrow(/Flagged for review/i);
+    expect(await liveStock()).toBe(stockBeforeReject);
+    expect(
+      Number((await liveQuery("select count(*) as n from stock_transactions where usage_date='2026-11-19'"))[0].n),
+    ).toBe(0);
+
+    // 5. Same-day ambiguous ordering: multiple purchases at different rates on 2026-11-24 flags cleanly without saving
+    await liveSave([{ ingredient_id: sugar, quantity: 5, total_cost: 2500 }], 'purchase', crypto.randomUUID(), '2026-11-24', 'V1');
+    await liveSave([{ ingredient_id: sugar, quantity: 5, total_cost: 3500 }], 'purchase', crypto.randomUUID(), '2026-11-24', 'V2');
+    await expect(
+      liveQuery('select public.update_daily_usage($1,$2,$3::jsonb,null,null,$4) as result', [
+        crypto.randomUUID(),
+        '2026-11-24',
+        JSON.stringify([{ ingredient_id: sugar, quantity: 1 }]),
+        'Ambiguous day test',
+      ]),
+    ).rejects.toThrow(/ambiguous/i);
+
+    // 6. IST midnight boundary: purchase created at 2026-12-09T19:00:00Z (= 2026-12-10 00:30 IST)
+    // is NOT included when logging on 2026-12-09 IST (uses pre-existing Rice rate before Dec 10 purchase).
+    await liveDb.exec('alter table public.stock_transactions alter column usage_date drop not null');
+    try {
+      await liveQuery(
+        "insert into stock_transactions(ingredient_id,txn_type,quantity,total_cost,usage_date,created_at,created_by) values($1,'purchase',10,1200,null,'2026-12-09T19:00:00Z',$2)",
+        [rice, admin],
+      );
+      const rateDec09 = Number(
+        (
+          await liveQuery('select public.resolve_historical_usage_rate($1,$2::date,$3,$4,$5)::float as r', [
+            rice,
+            '2026-12-09',
+            34,
+            100,
+            'Rice',
+          ])
+        )[0].r,
+      );
+      expect(rateDec09).toBeLessThan(100);
+    } finally {
+      await liveQuery("delete from stock_transactions where usage_date is null");
+      await liveDb.exec('alter table public.stock_transactions alter column usage_date set not null');
+    }
+  });
+
+  it('applies stock_handovers_migration.sql idempotently and enforces strict read-only permissions for coordinators and incharges', async () => {
+    const handoverSql = readFileSync(
+      new URL('../../scripts/sql/stock_handovers_migration.sql', import.meta.url),
+      'utf8',
+    );
+    await liveDb.exec(handoverSql);
+    await liveDb.exec(handoverSql);
+
+    await liveQuery(
+      "insert into public.stock_handovers(month, ingredient_id, leftover_quantity, unit, confirmed) values('2026-10', $1, 2, 'kg', true), ('2026-11', $1, null, 'kg', false)",
+      [rice],
+    );
+    await liveQuery(
+      "insert into public.stock_handovers(month, ingredient_id, newly_issued_quantity, unit, confirmed) values('2026-11', $1, 10, 'kg', true) on conflict (month, ingredient_id) do update set newly_issued_quantity = excluded.newly_issued_quantity, confirmed = excluded.confirmed",
+      [rice],
+    );
+
+    await asLiveUser(coordinator);
+    await liveDb.exec('set role authenticated');
+    try {
+      const visibleRows = await liveQuery("select month, leftover_quantity::float as l, newly_issued_quantity::float as ni, confirmed from public.stock_handovers where ingredient_id = $1 order by month", [rice]);
+      expect(visibleRows).toEqual([
+        { month: '2026-10', l: 2, ni: null, confirmed: true },
+        { month: '2026-11', l: null, ni: 10, confirmed: true },
+      ]);
+
+      await expect(
+        liveQuery("insert into public.stock_handovers(month, ingredient_id, leftover_quantity, confirmed) values('2026-12', $1, 1, true)", [rice]),
+      ).rejects.toThrow(/permission denied|row-level security/i);
+    } finally {
+      await liveDb.exec('reset role');
+    }
+    await asLiveUser(admin);
   });
 });

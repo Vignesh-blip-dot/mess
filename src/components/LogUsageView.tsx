@@ -1,4 +1,3 @@
-import { trackedSheetIngredients } from '../lib/dailySheet';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Save, RotateCcw, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -8,8 +7,11 @@ import { getElementGenieOrigin, type GenieOrigin } from './GenieModal';
 import {
   draftToQuantity,
   formatMoney,
+  isValidDate,
   localDate,
+  resolveHistoricalUsageRate,
   scannedUsageToDrafts,
+  trackedSheetIngredients,
   type QuantityDraft,
 } from '../lib/dailySheet';
 import type { MealType } from '../types';
@@ -38,6 +40,7 @@ export function LogUsageView() {
   const errors: Record<string, string> = {};
   const items: { ingredientId: string; quantity: number }[] = [];
   let cost = 0;
+  const dateOk = isValidDate(date);
   for (const [id, draft] of Object.entries(drafts) as [string, QuantityDraft][]) {
     const ing = ingredients.find((i) => i.ingredient_id === id);
     if (!ing) {
@@ -55,8 +58,15 @@ export function LogUsageView() {
       continue;
     }
     if (qty > ing.current_stock) errors[id] = `Available: ${ing.current_stock} ${ing.unit}`;
+    if (dateOk) {
+      const rateRes = resolveHistoricalUsageRate(ing, date, transactions);
+      if (rateRes.status === 'flagged') {
+        if (!errors[id]) errors[id] = rateRes.reason;
+      } else {
+        cost += Math.round(qty * rateRes.rate * 100) / 100;
+      }
+    }
     items.push({ ingredientId: id, quantity: qty });
-    cost += qty * ing.current_price;
   }
   const existingCount = transactions.filter(
     (t) => t.txn_type === 'usage' && t.usage_date === date && (!meal || t.meal_type === meal),
@@ -103,7 +113,7 @@ export function LogUsageView() {
       return;
     }
     if (Object.keys(errors).length) {
-      showToast('Correct the highlighted quantities before saving.', true);
+      showToast('Resolve the highlighted quantity or historical pricing issues before saving.', true);
       return;
     }
     if (!items.length) {

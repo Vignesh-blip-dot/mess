@@ -4,10 +4,8 @@ import {
   FileText,
   Printer,
   Download,
-  CheckCircle,
   AlertCircle,
   Calendar,
-  Lock,
   RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -23,17 +21,13 @@ import {
 import { downloadMonthlyConsumptionWorkbook } from '../lib/monthlyConsumptionExport';
 
 export function MonthlyReportView() {
-  const { ingredients, transactions, dailySummaries, finalizeMonth, hasStockEditAccess, profile, showToast } =
-    useApp();
+  const { ingredients, transactions, dailySummaries, showToast } = useApp();
 
-  const now = new Date();
   const currentMonthStr = localDate().slice(0, 7);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [sheetMetric, setSheetMetric] = useState<
     'opening' | 'purchased' | 'used' | 'adjusted' | 'closing'
   >('used');
-  const [isFinalized, setIsFinalized] = useState(false);
-  const [finalizedInfo, setFinalizedInfo] = useState<{ date: string; user: string } | null>(null);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
 
   const [year, month] = selectedMonth.split('-').map(Number);
@@ -128,17 +122,6 @@ export function MonthlyReportView() {
   // Month adjustments
   const monthAdjustments = monthTxns.filter((t) => t.txn_type === 'adjustment');
 
-  const handleFinalize = async () => {
-    const success = await finalizeMonth(selectedMonth);
-    if (success) {
-      setIsFinalized(true);
-      setFinalizedInfo({
-        date: new Date().toLocaleDateString('en-IN'),
-        user: profile?.name || 'Mess Incharge',
-      });
-    }
-  };
-
   const handleDownloadExcel = async () => {
     if (isExportingExcel) return;
     setIsExportingExcel(true);
@@ -212,18 +195,6 @@ export function MonthlyReportView() {
             <Printer size={14} />
             <span>Print / Save PDF</span>
           </button>
-          {hasStockEditAccess && (
-            <button
-              id="finalize-report-btn"
-              onClick={handleFinalize}
-              className={`px-3.5 py-2 text-xs font-semibold rounded-lg text-[#f7f9f7] transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer ${
-                isFinalized ? 'bg-[#163e2c] hover:bg-[#0f2c1f]' : 'bg-[#942426] hover:bg-[#7d1e20]'
-              }`}
-            >
-              <Lock size={13} />
-              <span>{isFinalized ? 'Re-Finalize Month' : 'Finalize This Month'}</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -268,31 +239,13 @@ export function MonthlyReportView() {
 
       {/* Summary Page (Styled for print and screen) */}
       <div className="report-page bg-white border border-[#e4e1d8] rounded-xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(17,24,21,0.04)] space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#e4e1d8] pb-3">
-          <div>
-            <span className="font-mono-fig text-xs font-bold uppercase tracking-widest text-[#163e2c]">
-              {monthLabel}
-            </span>
-            <h3 className="font-serif text-xl font-bold text-[#111815]">
-              Mess Expenditure Summary
-            </h3>
-          </div>
-
-          <div>
-            {isFinalized ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#e7f1ec] text-[#163e2c] border border-[#163e2c]/25">
-                <CheckCircle size={13} />
-                <span>
-                  Finalized on {finalizedInfo?.date} by {finalizedInfo?.user}
-                </span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#faeaea] text-[#942426] border border-[#942426]/25">
-                <AlertCircle size={13} />
-                <span>Draft — Not Yet Finalized</span>
-              </span>
-            )}
-          </div>
+        <div className="border-b border-[#e4e1d8] pb-3">
+          <span className="font-mono-fig text-xs font-bold uppercase tracking-widest text-[#163e2c]">
+            {monthLabel}
+          </span>
+          <h3 className="font-serif text-xl font-bold text-[#111815]">
+            Mess Expenditure Summary
+          </h3>
         </div>
 
         {/* 3 Expenditure Stat Boxes */}

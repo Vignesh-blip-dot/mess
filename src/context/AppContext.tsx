@@ -10,6 +10,7 @@ import {
   DailyExpenditureSummary,
   AuditLogEntry,
   CoordinatorAssignment,
+  HandoverLoadState,
   PageId,
   MealType,
   UserRole,
@@ -17,7 +18,10 @@ import {
 } from '../types';
 import { createClient } from '@supabase/supabase-js';
 import { saveStockBatch, saveDailyUsageEdit, saveDailyRemarksEdit, type StockBatch } from '../lib/stockBatch';
-import { normalizeSupabaseHandoverRecord } from '../lib/stockHandover';
+import {
+  classifyHandoverFetchError,
+  normalizeSupabaseHandoverRecord,
+} from '../lib/stockHandover';
 import {
   getSupabase,
   supabase,
@@ -45,6 +49,7 @@ interface AppContextType {
   dailySummaries: Record<string, DailyExpenditureSummary>;
   dailySheetRemarks: Record<string, string>;
   stockHandovers: StockHandoverRecord[];
+  stockHandoverState: HandoverLoadState;
   auditLogs: AuditLogEntry[];
   assignments: CoordinatorAssignment[];
   allProfiles: UserProfile[];
@@ -132,7 +137,6 @@ interface AppContextType {
   }) => Promise<boolean>;
   toggleIngredientActive: (ingredientId: string) => Promise<boolean>;
   toggleIngredientTracksUsage: (ingredientId: string) => Promise<boolean>;
-  finalizeMonth: (monthStart: string) => Promise<boolean>;
   createCoordinator: (data: { name: string; email: string; pass: string }) => Promise<boolean>;
   deleteCoordinator: (id: string) => Promise<boolean>;
   assignDuty: (userId: string, start: string, end: string) => Promise<boolean>;
@@ -214,6 +218,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [dailySheetRemarks, setDailySheetRemarks] = useState<Record<string, string>>({});
 
   const [stockHandovers, setStockHandovers] = useState<StockHandoverRecord[]>([]);
+  const [stockHandoverState, setStockHandoverState] = useState<HandoverLoadState>({
+    status: 'idle',
+    message: null,
+    checkedAt: null,
+  });
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
 
@@ -393,6 +402,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     let anySuccess = false;
     let totalCount = 0;
+    let handoverFetchedInRun = false;
     const creds = getActiveCredentials();
     setActiveSupabaseUrl(creds.url);
     setCredentialSource(creds.source);
@@ -602,20 +612,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Optional when running against pre-migration schema.
       }
 
-      // 3c. Fetch confirmed Stock Handover records read-only if the optional table exists.
+      // 3c. Fetch confirmed Stock Handover records read-only and surface source status.
+      const handoverCheckedAt = new Date().toISOString();
       try {
         const { data: handoverData, error: handoverErr } = await client
           .from('stock_handovers')
           .select('*');
+        handoverFetchedInRun = true;
         if (!handoverErr && Array.isArray(handoverData)) {
           setStockHandovers(
             handoverData
               .map(normalizeSupabaseHandoverRecord)
               .filter((r): r is StockHandoverRecord => r !== null),
           );
+          setStockHandoverState({
+            status: 'ready',
+            message: null,
+            checkedAt: handoverCheckedAt,
+          });
+        } else {
+          setStockHandovers([]);
+          setStockHandoverState(
+            classifyHandoverFetchError(
+              handoverErr || new Error('Malformed stock_handovers response.'),
+              handoverCheckedAt,
+            ),
+          );
         }
-      } catch {
-        // Optional when confirmed handover records table does not exist yet.
+      } catch (handoverErr: unknown) {
+        handoverFetchedInRun = true;
+        setStockHandovers([]);
+        setStockHandoverState(classifyHandoverFetchError(handoverErr, handoverCheckedAt));
       }
 
       // 4. Fetch Coordinator Assignments
@@ -710,6 +737,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (err: any) {
       console.warn('Supabase fetch issue:', err);
+      if (!handoverFetchedInRun) {
+        setStockHandovers([]);
+        setStockHandoverState(classifyHandoverFetchError(err, new Date().toISOString()));
+      }
     } finally {
       setIsLoading(false);
     }
@@ -772,6 +803,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setTransactions([]);
         setDailySummaries({});
         setDailySheetRemarks({});
+        setStockHandovers([]);
+        setStockHandoverState({ status: 'idle', message: null, checkedAt: null });
         setAuditLogs([]);
         setAssignments([]);
         setAllProfiles([]);
@@ -1212,6 +1245,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setDailySummaries({});
     setDailySheetRemarks({});
     setStockHandovers([]);
+    setStockHandoverState({ status: 'idle', message: null, checkedAt: null });
     setAuditLogs([]);
     setAssignments([]);
     setAllProfiles([]);
@@ -1652,37 +1686,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
-  // 8. Finalize Month
-  const finalizeMonth = async (monthStart: string) => {
-    try {
-      await safeInsertAuditLog({
-        user_id: isValidUuid(profile?.id) ? profile.id : null,
-        user_name: profile?.name || 'Staff',
-        action: 'FINALIZE_MONTH',
-        entity_name: 'monthly_finalizations',
-        reason: `Finalized monthly mess expenditure register for month starting ${monthStart}`,
-      });
-    } catch (err) {
-      console.warn('Finalize month audit log error:', err);
-    }
-
-    const audit: AuditLogEntry = {
-      id: `aud-${Date.now()}`,
-      created_at: new Date().toISOString(),
-      user_id: profile?.id || 'usr-anon',
-      user_name: profile?.name || 'Staff',
-      action: 'FINALIZE_MONTH',
-      entity_name: 'monthly_finalizations',
-      highlight_reason: null,
-      reason: `Finalized monthly expenditure register for ${monthStart}`,
-    };
-    setAuditLogs((prev) => [audit, ...prev]);
-
-    showToast(`Month starting ${monthStart} finalized.`);
-    return true;
-  };
-
-  // 9. Create Coordinator Profile
+  // 8. Create Coordinator Profile
   const createCoordinator = async ({
     name,
     email,
@@ -1845,6 +1849,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dailySummaries,
         dailySheetRemarks,
         stockHandovers,
+        stockHandoverState,
         auditLogs,
         assignments,
         allProfiles,
@@ -1873,7 +1878,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addIngredient,
         toggleIngredientActive,
         toggleIngredientTracksUsage,
-        finalizeMonth,
         createCoordinator,
         deleteCoordinator,
         assignDuty,

@@ -1,4 +1,8 @@
-import type { Ingredient, StockHandoverRecord } from '../types';
+import type {
+  HandoverLoadState,
+  Ingredient,
+  StockHandoverRecord,
+} from '../types';
 import {
   defaultSheetUnit,
   isValidDate,
@@ -16,21 +20,23 @@ export interface StockHandoverRow {
   teluguName: string;
   englishName: string;
   unit: string;
-  /** Previous month's confirmed end-of-month Leftover (`null` if missing). */
+  /** Previous month's confirmed end-of-month Leftover (`null` if missing or flagged). */
   previousLeftover: number | null;
-  /** Confirmed stock newly issued for the start of the selected month (`null` if missing). */
+  /** Confirmed stock newly issued for the start of the selected month (`null` if missing or flagged). */
   newlyIssued: number | null;
-  /** Directly confirmed combined Total Handover when split is unknown/overridden (`null` if missing). */
-  confirmedTotalHandover: number | null;
   /**
    * Selected month's Total Handover at month start:
-   * previousLeftover + newlyIssued when both are confirmed, or confirmedTotalHandover if explicitly recorded.
-   * Never guesses `0` when an input is missing.
+   * previousLeftover + newlyIssued strictly when BOTH components are explicitly confirmed and valid.
+   * Never falls back to `0` or an unsplit figure when either component is missing or invalid.
    */
   totalHandover: number | null;
-  /** Remaining quantity on the last day from THIS month's Total Handover (`null` if missing). */
+  /** Remaining quantity on the last day from THIS month's Total Handover (`null` if missing or flagged). */
   leftover: number | null;
-  totalSource: 'calculated_split' | 'confirmed_combined' | 'missing';
+  totalSource: 'calculated_split' | 'flagged' | 'missing';
+  issues: string[];
+  isConflicted: boolean;
+  hasUnitIssue: boolean;
+  hasUnconfirmedRecords: boolean;
 }
 
 export interface MonthlyStockHandoverSummary {
@@ -40,11 +46,84 @@ export interface MonthlyStockHandoverSummary {
   rows: StockHandoverRow[];
   confirmedTotalCount: number;
   confirmedLeftoverCount: number;
+  flaggedCount: number;
+  unconfirmedRecordCount: number;
   hasAnyConfirmedData: boolean;
   missingSourceDetails: string[];
 }
 
+export interface ParsedHandoverQuantity {
+  value: number | null;
+  issue: string | null;
+  isUnitError: boolean;
+}
+
 const SHEET_ORDER = new Map(SHEET_ITEMS.map((item, idx) => [item.key, idx]));
+
+/**
+ * Classifies read-only `stock_handovers` query errors into actionable load states so
+ * empty reads, missing tables, permission denials, and network failures are distinct.
+ */
+export function classifyHandoverFetchError(
+  err: unknown,
+  checkedAt = new Date().toISOString(),
+): HandoverLoadState {
+  const errObj = (err && typeof err === 'object' ? err : {}) as {
+    code?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    message?: unknown;
+    details?: unknown;
+    hint?: unknown;
+  };
+  const code = String(errObj.code ?? '').trim().toUpperCase();
+  const status = Number(errObj.status ?? errObj.statusCode ?? 0);
+  const rawMessage =
+    typeof err === 'string'
+      ? err
+      : String(errObj.message ?? errObj.details ?? errObj.hint ?? '').trim();
+
+  if (
+    status === 404 ||
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    /could not find.*stock_handovers/i.test(rawMessage) ||
+    /relation .*stock_handovers.*does not exist/i.test(rawMessage) ||
+    /table .*stock_handovers.*does not exist/i.test(rawMessage)
+  ) {
+    return {
+      status: 'unavailable',
+      message:
+        'Confirmed handover source table (public.stock_handovers) is not present in this database. Apply the non-destructive Stock Handover SQL migration before expecting handover records.',
+      checkedAt,
+    };
+  }
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    code === '42501' ||
+    /permission denied/i.test(rawMessage) ||
+    /row-level security/i.test(rawMessage) ||
+    /not authorized/i.test(rawMessage) ||
+    /jwt/i.test(rawMessage)
+  ) {
+    return {
+      status: 'denied',
+      message:
+        'Permission denied while reading public.stock_handovers. Verify that authenticated mess accounts have read-only SELECT access.',
+      checkedAt,
+    };
+  }
+
+  return {
+    status: 'error',
+    message: rawMessage
+      ? `Could not load confirmed Stock Handover records (${rawMessage}).`
+      : 'Could not load confirmed Stock Handover records due to a fetch error.',
+    checkedAt,
+  };
+}
 
 /**
  * Normalizes a stored month/date string (`YYYY-MM` or `YYYY-MM-DD`) into `YYYY-MM`,
@@ -76,22 +155,46 @@ export function previousCalendarMonth(monthStr: string): string {
 }
 
 /**
- * Parses a confirmed numeric handover figure. Explicitly distinguishes `0` from `null`/missing.
+ * Parses a confirmed numeric handover figure and converts only between known compatible units
+ * (including ingredient-specific pack conversions). Unknown/incompatible units are flagged instead
+ * of relabeling as the ingredient's base unit, and explicit `0` is preserved distinctly from missing.
  */
 export function parseConfirmedQuantity(
   value: unknown,
   fromUnit: string | null | undefined,
   targetIngredient: Ingredient,
-): number | null {
-  if (value == null || value === '') return null;
+): ParsedHandoverQuantity {
+  if (value == null || value === '') {
+    return { value: null, issue: null, isUnitError: false };
+  }
+  if (typeof value === 'boolean') {
+    return {
+      value: null,
+      issue: `Invalid handover quantity for ${targetIngredient.name}`,
+      isUnitError: false,
+    };
+  }
   const num = typeof value === 'number' ? value : Number(String(value).trim());
-  if (!Number.isFinite(num) || num < 0) return null;
-  const sourceUnit = (fromUnit || '').trim();
+  if (!Number.isFinite(num) || num < 0) {
+    return {
+      value: null,
+      issue: `Invalid negative or non-numeric handover quantity (${String(value)})`,
+      isUnitError: false,
+    };
+  }
+  const sourceUnit = fromUnit == null ? '' : String(fromUnit).trim();
   if (!sourceUnit || sourceUnit.toLowerCase() === targetIngredient.unit.trim().toLowerCase()) {
-    return roundQuantity(num);
+    return { value: roundQuantity(num), issue: null, isUnitError: false };
   }
   const converted = toBaseQuantity(num, sourceUnit, targetIngredient);
-  return converted != null ? roundQuantity(converted) : roundQuantity(num);
+  if (converted == null) {
+    return {
+      value: null,
+      issue: `Incompatible unit "${sourceUnit}" for ${targetIngredient.name} (expected ${targetIngredient.unit})`,
+      isUnitError: true,
+    };
+  }
+  return { value: roundQuantity(converted), issue: null, isUnitError: false };
 }
 
 /**
@@ -108,7 +211,8 @@ export function formatHandoverQuantity(value: number | null, unit: string): stri
 }
 
 /**
- * Maps a raw database/API row into a `StockHandoverRecord` without estimating or filling missing values.
+ * Maps a raw database/API row into a `StockHandoverRecord` requiring explicit `confirmed === true`
+ * and never estimating or filling missing values.
  */
 export function normalizeSupabaseHandoverRecord(row: any): StockHandoverRecord | null {
   const month = normalizeHandoverMonth(row?.month ?? row?.handover_month ?? row?.month_start);
@@ -116,11 +220,12 @@ export function normalizeSupabaseHandoverRecord(row: any): StockHandoverRecord |
   if (!month || !ingId) return null;
 
   const parseRawNum = (v: unknown): number | null => {
-    if (v == null || v === '') return null;
+    if (v == null || v === '' || typeof v === 'boolean') return null;
     const n = typeof v === 'number' ? v : Number(String(v).trim());
     return Number.isFinite(n) && n >= 0 ? roundQuantity(n) : null;
   };
 
+  const rawUnit = row?.unit;
   return {
     id: row.id ? String(row.id) : undefined,
     month,
@@ -129,18 +234,121 @@ export function normalizeSupabaseHandoverRecord(row: any): StockHandoverRecord |
     newly_issued_quantity: parseRawNum(row.newly_issued_quantity ?? row.newly_issued),
     total_handover_quantity: parseRawNum(row.total_handover_quantity ?? row.total_handover),
     leftover_quantity: parseRawNum(row.leftover_quantity ?? row.leftover),
-    unit: row.unit || null,
-    confirmed: row.confirmed !== false,
+    unit: typeof rawUnit === 'string' && rawUnit.trim() ? rawUnit.trim() : null,
+    confirmed: row?.confirmed === true,
     confirmed_at: row.confirmed_at ?? null,
     confirmed_by: row.confirmed_by ?? null,
     notes: row.notes ?? null,
   };
 }
 
+interface PeriodHandoverResolution {
+  leftover: number | null;
+  newlyIssued: number | null;
+  combinedTotal: number | null;
+  issues: string[];
+  isConflicted: boolean;
+  hasUnitIssue: boolean;
+}
+
+function resolvePeriodRecords(
+  records: StockHandoverRecord[],
+  periodMonth: string,
+  targetIng: Ingredient,
+): PeriodHandoverResolution {
+  const empty: PeriodHandoverResolution = {
+    leftover: null,
+    newlyIssued: null,
+    combinedTotal: null,
+    issues: [],
+    isConflicted: false,
+    hasUnitIssue: false,
+  };
+  if (records.length === 0) return empty;
+
+  const issues: string[] = [];
+  let isConflicted = false;
+  let hasUnitIssue = false;
+
+  const resolveField = (
+    selector: (rec: StockHandoverRecord) => unknown,
+    label: string,
+  ): number | null => {
+    const parsedValues: number[] = [];
+    let fieldFailed = false;
+
+    for (const rec of records) {
+      const raw = selector(rec);
+      if (raw == null || raw === '') continue;
+      const parsed = parseConfirmedQuantity(raw, rec.unit, targetIng);
+      if (parsed.issue) {
+        fieldFailed = true;
+        if (parsed.isUnitError) hasUnitIssue = true;
+        const msg = `${label} (${periodMonth}): ${parsed.issue}`;
+        if (!issues.includes(msg)) issues.push(msg);
+      } else if (parsed.value !== null) {
+        parsedValues.push(parsed.value);
+      }
+    }
+
+    if (fieldFailed) return null;
+    if (parsedValues.length === 0) return null;
+
+    const first = parsedValues[0];
+    const disagrees = parsedValues.some((v) => Math.abs(v - first) > 0.001);
+    if (disagrees) {
+      isConflicted = true;
+      const distinctLabels = [...new Set(parsedValues.map((v) => formatHandoverQuantity(v, targetIng.unit)))];
+      issues.push(
+        `Conflicting confirmed ${label} records in ${periodMonth}: ${distinctLabels.join(' vs ')}`,
+      );
+      return null;
+    }
+
+    // Multiple confirmed records specifying the same field when total record set conflicts are caught below.
+    return first;
+  };
+
+  let leftover = resolveField((r) => r.leftover_quantity, 'Leftover');
+  let newlyIssued = resolveField((r) => r.newly_issued_quantity, 'Newly Issued');
+  let combinedTotal = resolveField((r) => r.total_handover_quantity, 'Stored Total Handover');
+
+  // If multiple confirmed rows exist for the same (month, ingredient) and any numeric values differ
+  // or create ambiguity (e.g., two duplicate confirmed entries for the same period), refuse to cherry-pick.
+  if (records.length > 1) {
+    const signatures = records.map((rec) =>
+      [
+        rec.newly_issued_quantity ?? 'null',
+        rec.total_handover_quantity ?? 'null',
+        rec.leftover_quantity ?? 'null',
+        (rec.unit ?? targetIng.unit).toLowerCase(),
+      ].join('|'),
+    );
+    if (new Set(signatures).size > 1) {
+      isConflicted = true;
+      const msg = `Multiple conflicting confirmed handover records found for ${periodMonth}`;
+      if (!issues.includes(msg)) issues.push(msg);
+      leftover = null;
+      newlyIssued = null;
+      combinedTotal = null;
+    }
+  }
+
+  return {
+    leftover,
+    newlyIssued,
+    combinedTotal,
+    issues,
+    isConflicted,
+    hasUnitIssue,
+  };
+}
+
 /**
- * Builds read-only monthly Stock Handover data strictly from confirmed handover records.
- * Never estimates Leftover from current stock, never infers which delivery was used, and
- * never counts mid-month purchases/top-ups or unconfirmed entries.
+ * Builds read-only monthly Stock Handover data strictly from explicitly confirmed handover records.
+ * Never treats missing/unconfirmed records as zero, never guesses unknown units as `kg`,
+ * flags conflicting records instead of overwriting, and shows Total Handover ONLY when both
+ * previous month's Leftover and the selected month's Newly Issued opening stock are known and valid.
  */
 export function buildMonthlyStockHandover(
   ingredients: Ingredient[],
@@ -171,7 +379,6 @@ export function buildMonthlyStockHandover(
     )
     .sort((a, b) => a.order - b.order);
 
-  // Fallback to canonical SHEET_ITEMS definitions if ingredients are empty (e.g. unloaded screen).
   const displayItems =
     trackedBindings.length > 0
       ? trackedBindings
@@ -205,10 +412,12 @@ export function buildMonthlyStockHandover(
     }
   }
 
-  // Index confirmed records by (month, canonicalKey). Only confirmed records count.
-  const recordByMonthAndKey = new Map<string, StockHandoverRecord>();
+  // Group ALL explicitly confirmed records by `(month, canonicalKey)`.
+  const confirmedByMonthAndKey = new Map<string, StockHandoverRecord[]>();
+  const unconfirmedKeys = new Set<string>();
+  let unconfirmedRecordCount = 0;
+
   for (const rec of handoverRecords) {
-    if (rec.confirmed === false) continue;
     const recMonth = normalizeHandoverMonth(rec.month);
     if (recMonth !== normalizedMonth && recMonth !== prevMonth) continue;
     let key = keyByIngredientId.get(rec.ingredient_id);
@@ -219,34 +428,64 @@ export function buildMonthlyStockHandover(
       }
     }
     if (!key) continue;
-    recordByMonthAndKey.set(`${recMonth}:${key}`, rec);
+
+    if (rec.confirmed !== true) {
+      unconfirmedRecordCount += 1;
+      unconfirmedKeys.add(key);
+      continue;
+    }
+
+    const bucketKey = `${recMonth}:${key}`;
+    const existing = confirmedByMonthAndKey.get(bucketKey);
+    if (existing) {
+      existing.push(rec);
+    } else {
+      confirmedByMonthAndKey.set(bucketKey, [rec]);
+    }
   }
 
   const rows: StockHandoverRow[] = displayItems.map(({ slot, ing }) => {
-    const prevRec = recordByMonthAndKey.get(`${prevMonth}:${slot.key}`);
-    const currRec = recordByMonthAndKey.get(`${normalizedMonth}:${slot.key}`);
+    const prevRecs = confirmedByMonthAndKey.get(`${prevMonth}:${slot.key}`) || [];
+    const currRecs = confirmedByMonthAndKey.get(`${normalizedMonth}:${slot.key}`) || [];
 
-    const previousLeftover = prevRec
-      ? parseConfirmedQuantity(prevRec.leftover_quantity, prevRec.unit, ing)
-      : null;
-    const newlyIssued = currRec
-      ? parseConfirmedQuantity(currRec.newly_issued_quantity, currRec.unit, ing)
-      : null;
-    const confirmedTotalHandover = currRec
-      ? parseConfirmedQuantity(currRec.total_handover_quantity, currRec.unit, ing)
-      : null;
-    const leftover = currRec
-      ? parseConfirmedQuantity(currRec.leftover_quantity, currRec.unit, ing)
-      : null;
+    const prevRes = resolvePeriodRecords(prevRecs, prevMonth, ing);
+    const currRes = resolvePeriodRecords(currRecs, normalizedMonth, ing);
+
+    const issues = [...prevRes.issues, ...currRes.issues];
+    let isConflicted = prevRes.isConflicted || currRes.isConflicted;
+    const hasUnitIssue = prevRes.hasUnitIssue || currRes.hasUnitIssue;
+
+    const previousLeftover = prevRes.leftover;
+    const newlyIssued = currRes.newlyIssued;
+    const leftover = currRes.leftover;
 
     let totalHandover: number | null = null;
     let totalSource: StockHandoverRow['totalSource'] = 'missing';
-    if (previousLeftover !== null && newlyIssued !== null) {
-      totalHandover = roundQuantity(previousLeftover + newlyIssued);
-      totalSource = 'calculated_split';
-    } else if (confirmedTotalHandover !== null) {
-      totalHandover = confirmedTotalHandover;
-      totalSource = 'confirmed_combined';
+
+    if (
+      !prevRes.isConflicted &&
+      !currRes.isConflicted &&
+      !prevRes.hasUnitIssue &&
+      !currRes.hasUnitIssue &&
+      previousLeftover !== null &&
+      newlyIssued !== null
+    ) {
+      const calculatedTotal = roundQuantity(previousLeftover + newlyIssued);
+      if (
+        currRes.combinedTotal !== null &&
+        Math.abs(currRes.combinedTotal - calculatedTotal) > 0.001
+      ) {
+        isConflicted = true;
+        issues.push(
+          `Stored Total Handover (${formatHandoverQuantity(currRes.combinedTotal, ing.unit)}) conflicts with ${prevMonth} Leftover + ${normalizedMonth} Newly Issued (${formatHandoverQuantity(calculatedTotal, ing.unit)})`,
+        );
+        totalSource = 'flagged';
+      } else {
+        totalHandover = calculatedTotal;
+        totalSource = 'calculated_split';
+      }
+    } else if (issues.length > 0 || isConflicted || hasUnitIssue) {
+      totalSource = 'flagged';
     }
 
     return {
@@ -257,31 +496,36 @@ export function buildMonthlyStockHandover(
       unit: ing.unit.trim(),
       previousLeftover,
       newlyIssued,
-      confirmedTotalHandover,
       totalHandover,
       leftover,
       totalSource,
+      issues,
+      isConflicted,
+      hasUnitIssue,
+      hasUnconfirmedRecords: unconfirmedKeys.has(slot.key),
     };
   });
 
   const confirmedTotalCount = rows.filter((r) => r.totalHandover !== null).length;
   const confirmedLeftoverCount = rows.filter((r) => r.leftover !== null).length;
+  const flaggedCount = rows.filter((r) => r.issues.length > 0).length;
   const hasAnyConfirmedData = rows.some(
     (r) =>
       r.totalHandover !== null ||
       r.leftover !== null ||
       r.previousLeftover !== null ||
-      r.newlyIssued !== null,
+      r.newlyIssued !== null ||
+      r.issues.length > 0,
   );
 
   const missingSourceDetails: string[] = [];
   if (confirmedTotalCount === 0) {
     missingSourceDetails.push(
-      `Confirmed handover receipts for ${monthLabel} (start-of-month newly issued quantities or combined Total Handover, plus ${prevMonth} month-end Leftover) are missing.`,
+      `Both ${prevMonth} confirmed month-end Leftover and ${normalizedMonth} start-of-month Newly Issued quantities are needed before Total Handover can be shown for ${monthLabel}.`,
     );
   } else if (confirmedTotalCount < rows.length) {
     missingSourceDetails.push(
-      `${rows.length - confirmedTotalCount} ingredient(s) are missing a confirmed start-of-month Total Handover or previous-month Leftover split for ${monthLabel}.`,
+      `${rows.length - confirmedTotalCount} ingredient(s) are missing a confirmed split (${prevMonth} Leftover + ${normalizedMonth} Newly Issued) for ${monthLabel}.`,
     );
   }
   if (confirmedLeftoverCount === 0) {
@@ -293,6 +537,16 @@ export function buildMonthlyStockHandover(
       `${rows.length - confirmedLeftoverCount} ingredient(s) do not yet have a confirmed month-end Leftover count for ${monthLabel}.`,
     );
   }
+  if (unconfirmedRecordCount > 0) {
+    missingSourceDetails.push(
+      `${unconfirmedRecordCount} unconfirmed handover record(s) were ignored until explicitly confirmed.`,
+    );
+  }
+  if (flaggedCount > 0) {
+    missingSourceDetails.push(
+      `${flaggedCount} ingredient(s) have flagged unit mismatches or conflicting confirmed records.`,
+    );
+  }
 
   return {
     month: normalizedMonth,
@@ -301,6 +555,8 @@ export function buildMonthlyStockHandover(
     rows,
     confirmedTotalCount,
     confirmedLeftoverCount,
+    flaggedCount,
+    unconfirmedRecordCount,
     hasAnyConfirmedData,
     missingSourceDetails,
   };

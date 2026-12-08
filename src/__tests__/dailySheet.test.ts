@@ -9,6 +9,7 @@ import {
   evaluateDailyUsageEdit,
   getEffectiveDailyRemarks,
   quantityToDraft,
+  resolveHistoricalUsageRate,
   resolveIngredientHistoricalPrice,
   resolveTransactionDate,
   scannedUsageToDrafts,
@@ -449,5 +450,73 @@ describe('historical pricing resolution and plain-text remarks', () => {
     expect(sheetDec.used[dal.ingredient_id]).toBe(2);
     expect(sheetDec.opening[dal.ingredient_id]).toBe(52);
     expect(sheetDec.closing[dal.ingredient_id]).toBe(50);
+  });
+
+  it('resolves first-time backdated moving weighted-average rates and flags missing/ambiguous history', () => {
+    const ing = {
+      ...ingredient('Cumin Seeds', 'cumin-hist'),
+      current_stock: 17, // 10 (Nov 18) + 10 (Nov 21) - 3 (Nov 20 later logged, or simulated before log: 20 - 0 = 20)
+      current_price: 75,
+    };
+
+    const nov18Purchase: StockTransaction = {
+      id: 'p-nov18',
+      ingredient_id: ing.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 10,
+      total_cost: 500, // ₹50/kg
+      usage_date: '2026-11-18',
+      created_at: '2026-11-18T10:00:00Z',
+      created_by: 'u1',
+    };
+    const nov21Purchase: StockTransaction = {
+      id: 'p-nov21',
+      ingredient_id: ing.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 10,
+      total_cost: 1000, // combined 20 kg @ ₹1500 => ₹75/kg
+      usage_date: '2026-11-21',
+      created_at: '2026-11-21T10:00:00Z',
+      created_by: 'u1',
+    };
+
+    // Ledger matches current_stock = 20 before Nov 20 log
+    const cleanIng = { ...ing, current_stock: 20 };
+    const txns = [nov18Purchase, nov21Purchase];
+
+    // Nov 20 backdated entry must resolve to ₹50/kg (₹150 for 3 kg), NOT ₹75/kg (₹225)
+    expect(resolveHistoricalUsageRate(cleanIng, '2026-11-20', txns)).toEqual({
+      status: 'ok',
+      rate: 50,
+    });
+    // Current-date Nov 22 entry after Nov 21 purchase resolves to ₹75/kg
+    expect(resolveHistoricalUsageRate(cleanIng, '2026-11-22', txns)).toEqual({
+      status: 'ok',
+      rate: 75,
+    });
+
+    // Missing price history before Nov 21 purchase (no Nov 18 purchase and un-ledgered opening stock)
+    const unledgeredIng = { ...ing, current_stock: 20 };
+    expect(resolveHistoricalUsageRate(unledgeredIng, '2026-11-20', [nov21Purchase]).status).toBe(
+      'flagged',
+    );
+
+    // Same-day price-changing purchase on Nov 21 makes ordering ambiguous unless zero stock beforehand
+    expect(resolveHistoricalUsageRate(cleanIng, '2026-11-21', txns).status).toBe('flagged');
+
+    // IST boundary: Nov 19 19:00 UTC = Nov 20 00:30 IST counts as Nov 20 purchase
+    const midnightPurchase: StockTransaction = {
+      id: 'p-ist-midnight',
+      ingredient_id: ing.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 10,
+      total_cost: 1000,
+      usage_date: '',
+      created_at: '2026-11-19T19:00:00Z',
+      created_by: 'u1',
+    };
+    expect(
+      resolveHistoricalUsageRate(cleanIng, '2026-11-19', [nov18Purchase, midnightPurchase]),
+    ).toEqual({ status: 'ok', rate: 50 });
   });
 });

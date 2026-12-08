@@ -72,15 +72,6 @@ export interface DailyExpenditureSummary {
   cost_per_head: number | null;
 }
 
-export interface MonthlyFinalization {
-  month_start: string; // YYYY-MM-01
-  finalized_at: string;
-  finalized_by: string;
-  profiles?: {
-    name: string;
-  };
-}
-
 export interface AuditLogEntry {
   id: string;
   created_at: string;
@@ -119,6 +110,14 @@ export interface StockHandoverRecord {
   confirmed_at?: string | null;
   confirmed_by?: string | null;
   notes?: string | null;
+}
+
+export type HandoverSourceStatus = 'idle' | 'ready' | 'unavailable' | 'denied' | 'error';
+
+export interface HandoverLoadState {
+  status: HandoverSourceStatus;
+  message: string | null;
+  checkedAt: string | null;
 }
 
 export type PageId =

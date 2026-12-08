@@ -5,7 +5,12 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
-import { SHEET_ITEMS, defaultSheetUnit, localDate } from '../src/lib/dailySheet';
+import {
+  SHEET_ITEMS,
+  defaultSheetUnit,
+  localDate,
+  resolveHistoricalUsageRate,
+} from '../src/lib/dailySheet';
 
 const origin = process.env.UI_BASE_URL || 'https://full-app.test';
 const output = process.env.UI_OUTPUT_DIR || '/tmp/mess-full-app-browser';
@@ -21,6 +26,7 @@ const browser = await chromium.launch({
 });
 
 const today = localDate();
+const yesterday = localDate(new Date(Date.now() - 86400000));
 const month = today.slice(0, 7);
 
 const adminProfile = {
@@ -73,14 +79,81 @@ const toorDal = ingredients.find((i) => i.name === 'Toor Dal')!;
 const gram = ingredients.find((i) => i.name === 'Gram Flour')!;
 const tea = ingredients.find((i) => i.name === 'Tea Powder')!;
 const ragi = ingredients.find((i) => i.name === 'Ragi Flour')!;
+const cumin = ingredients.find((i) => i.name === 'Cumin Seeds')!;
+const wheat = ingredients.find((i) => i.name === 'Wheat Flour')!;
+const sugar = ingredients.find((i) => i.name === 'Sugar')!;
 
 // Rename Melon Seeds to match live DB 'Magaj (Dosapappu)' to verify alias binding in browser too
 const melon = ingredients.find((i) => i.name === 'Melon Seeds')!;
 melon.name = 'Magaj (Dosapappu)';
 melon.name_telugu = null as any;
 
-let txns: any[] = [];
+// Give Sugar an explicit packaging unit conversion for Stock Handover tests
+sugar.conversions = [{ id: 'conv-sugar-pack', unit_name: '500g Pack', multiplier: 0.5 }];
+
+// Keep Cumin Seeds ledger clean for the 2026-10 backdated historical pricing test (10 @ ₹50 on Oct 18, 10 @ ₹100 on Oct 21 => ₹75/kg, stock 20)
+cumin.current_stock = 20;
+cumin.current_price = 75;
+
+let txns: any[] = [
+  ...ingredients
+    .filter((i) => i.id !== cumin.id)
+    .map((ing) => ({
+      id: crypto.randomUUID(),
+      ingredient_id: ing.id,
+      txn_type: 'purchase',
+      quantity: ing.current_stock,
+      unit_price: ing.current_price,
+      total_cost: Math.round(ing.current_stock * ing.current_price * 100) / 100,
+      usage_date: '2025-01-01',
+      meal_type: null,
+      vendor: 'Opening Stock Seed',
+      reason: null,
+      created_at: '2025-01-01T08:00:00Z',
+      created_by: adminProfile.id,
+      profiles: { name: adminProfile.name },
+      ingredients: {
+        name: ing.name,
+        name_telugu: ing.name_telugu,
+        category: ing.category,
+        unit: ing.unit,
+      },
+    })),
+  {
+    id: crypto.randomUUID(),
+    ingredient_id: cumin.id,
+    txn_type: 'purchase',
+    quantity: 10,
+    unit_price: 50,
+    total_cost: 500,
+    usage_date: '2026-10-18',
+    meal_type: null,
+    vendor: 'Oct Vendor 1',
+    reason: null,
+    created_at: '2026-10-18T08:00:00Z',
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+    ingredients: { name: cumin.name, name_telugu: cumin.name_telugu, category: cumin.category, unit: cumin.unit },
+  },
+  {
+    id: crypto.randomUUID(),
+    ingredient_id: cumin.id,
+    txn_type: 'purchase',
+    quantity: 10,
+    unit_price: 100,
+    total_cost: 1000,
+    usage_date: '2026-10-21',
+    meal_type: null,
+    vendor: 'Oct Vendor 2',
+    reason: null,
+    created_at: '2026-10-21T08:00:00Z',
+    created_by: adminProfile.id,
+    profiles: { name: adminProfile.name },
+    ingredients: { name: cumin.name, name_telugu: cumin.name_telugu, category: cumin.category, unit: cumin.unit },
+  },
+];
 let stockHandoversMock: any[] = [];
+let stockHandoverResponse: { status: number; body: any } | null = null;
 const auditLogs: any[] = [];
 const summaries = new Map<string, any>();
 const dailyRemarks = new Map<string, string>();
@@ -192,21 +265,42 @@ await context.route('**/*', async (route) => {
         failNextBatch = false;
         return json({ message: 'Simulated transient error', code: 'P0001' }, 400);
       }
+      if (payload.p_batch_id && batchReceipts.has(payload.p_batch_id)) {
+        return json(batchReceipts.get(payload.p_batch_id));
+      }
+      const mappedTxns = txns.map((t) => ({ ...t, usage_date: t.usage_date || '' }));
+      const resolvedRates = new Map<string, number>();
+      if (payload.p_kind === 'usage') {
+        for (const item of payload.p_items) {
+          const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
+          const res = resolveHistoricalUsageRate(
+            { ...ing, ingredient_id: ing.id } as any,
+            payload.p_usage_date,
+            mappedTxns,
+          );
+          if (res.status === 'flagged') {
+            return json({ message: res.reason, code: 'P0001' }, 400);
+          }
+          resolvedRates.set(ing.id, res.rate);
+        }
+      }
       const saved = payload.p_items.map((item: any) => {
         const ing = ingredients.find((i) => i.id === item.ingredient_id)!;
         const delta = payload.p_kind === 'usage' ? -item.quantity : item.quantity;
+        const prevStock = ing.current_stock;
         ing.current_stock = round3(ing.current_stock + delta);
         if (payload.p_kind === 'purchase' && ing.current_stock > 0) {
-          ing.current_price = round2((ing.current_stock * ing.current_price + item.total_cost) / Math.max(ing.current_stock, 1));
+          ing.current_price = round2((prevStock * ing.current_price + item.total_cost) / Math.max(ing.current_stock, 1));
         }
+        const appliedRate = payload.p_kind === 'usage' ? resolvedRates.get(ing.id)! : null;
         const row = {
           id: crypto.randomUUID(),
           ingredient_id: ing.id,
           txn_type: payload.p_kind,
           quantity: delta,
-          unit_price: payload.p_kind === 'usage' ? ing.current_price : null,
+          unit_price: appliedRate,
           total_cost:
-            payload.p_kind === 'usage' ? round2(item.quantity * ing.current_price) : item.total_cost,
+            payload.p_kind === 'usage' ? round2(item.quantity * appliedRate!) : item.total_cost,
           usage_date: payload.p_usage_date,
           meal_type: payload.p_meal_type,
           vendor: payload.p_vendor,
@@ -234,10 +328,12 @@ await context.route('**/*', async (route) => {
         dailyRemarks.set(payload.p_usage_date, payload.p_remarks.replace(/\n+$/, ''));
       }
       syncDailyExp(payload.p_usage_date);
-      return json({
+      const res = {
         ingredients: payload.p_items.map((item: any) => ingredients.find((i) => i.id === item.ingredient_id)!),
         transactions: saved,
-      });
+      };
+      if (payload.p_batch_id) batchReceipts.set(payload.p_batch_id, res);
+      return json(res);
     }
 
     if (endpoint === 'update_daily_usage') {
@@ -274,10 +370,20 @@ await context.route('**/*', async (route) => {
         const newQty = round3(newByIng.get(ingId) || 0);
         if (oldQty === newQty) continue;
         const ing = ingredients.find((i) => i.id === ingId)!;
-        const rate =
-          oldQty > 0
-            ? Number(oldRows[0].unit_price ?? Number(oldRows[0].total_cost) / Math.abs(oldRows[0].quantity))
-            : ing.current_price;
+        let rate: number;
+        if (oldQty > 0) {
+          rate = Number(oldRows[0].unit_price ?? Number(oldRows[0].total_cost) / Math.abs(oldRows[0].quantity));
+        } else {
+          const rateRes = resolveHistoricalUsageRate(
+            { ...ing, ingredient_id: ing.id } as any,
+            payload.p_usage_date,
+            txns.map((t) => ({ ...t, usage_date: t.usage_date || '' })),
+          );
+          if (rateRes.status === 'flagged') {
+            return json({ message: rateRes.reason, code: 'P0001' }, 400);
+          }
+          rate = rateRes.rate;
+        }
         affected.add(ing.id);
         ing.current_stock = round3(ing.current_stock + oldQty - newQty);
         for (const r of oldRows) deletedIds.push(r.id);
@@ -438,6 +544,9 @@ await context.route('**/*', async (route) => {
       return json({ message: 'Function not found in fixture', code: 'PGRST202' }, 404);
     }
     if (endpoint === 'stock_handovers') {
+      if (stockHandoverResponse) {
+        return json(stockHandoverResponse.body, stockHandoverResponse.status);
+      }
       return json(stockHandoversMock);
     }
     return json([]);
@@ -458,7 +567,7 @@ await context.route('**/*', async (route) => {
                 {
                   text: JSON.stringify({
                     vendor: 'Sri Sai Wholesale',
-                    invoice_date: today,
+                    invoice_date: yesterday,
                     invoice_number: 'INV-42',
                     total_amount: 4050,
                     items: [
@@ -683,6 +792,38 @@ try {
   assert.equal(JSON.stringify(txns.map((t) => ({ id: t.id, qty: t.quantity, cost: t.total_cost }))), txnSnapshot);
   assert.equal(summaries.get(histDate).total_expenditure, 220);
 
+  // 5c. First-time backdated daily usage pricing (₹150 vs ₹225), current-date ₹75, flagged missing history, and retry safety
+  await page.locator('#nav-btn-log-usage').click();
+  await page.getByRole('heading', { name: 'Log Meal Usage', exact: true, level: 2 }).waitFor();
+  await page.locator('main input[type="date"]').fill('2026-10-15');
+  await page.locator(`[data-ingredient-id="${cumin.id}"][data-part="major"]`).first().fill('2');
+  assert(await page.getByText(/Flagged for review/i).first().isVisible());
+  assert(await page.getByRole('button', { name: 'Save Usage', exact: true }).isDisabled());
+
+  await page.locator('main input[type="date"]').fill('2026-10-20');
+  await page.locator(`[data-ingredient-id="${cumin.id}"][data-part="major"]`).first().fill('3');
+  await page.getByText('Estimated usage cost ₹150.00', { exact: true }).waitFor();
+  failNextBatch = true;
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Simulated transient error', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
+  assert.equal(cumin.current_stock, 17);
+  assert.equal(cumin.current_price, 75);
+  const oct20CuminUsage = txns.find((t) => t.ingredient_id === cumin.id && t.usage_date === '2026-10-20' && t.txn_type === 'usage')!;
+  assert.equal(oct20CuminUsage.unit_price, 50);
+  assert.equal(oct20CuminUsage.total_cost, 150);
+
+  await page.locator('main input[type="date"]').fill('2026-10-22');
+  await page.locator(`[data-ingredient-id="${cumin.id}"][data-part="major"]`).first().fill('2');
+  await page.getByText('Estimated usage cost ₹150.00', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
+  await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
+  assert.equal(cumin.current_stock, 15);
+  const oct22CuminUsage = txns.find((t) => t.ingredient_id === cumin.id && t.usage_date === '2026-10-22' && t.txn_type === 'usage')!;
+  assert.equal(oct22CuminUsage.unit_price, 75);
+  assert.equal(oct22CuminUsage.total_cost, 150);
+
   // 6. Direct Stock Adjustment: overflow check, Physical Count = 0 preview, direct Stamp
   await page.locator('#nav-btn-adjustment').click();
   await page.getByRole('heading', { name: 'Stock Adjustment Workbench', exact: true, level: 2 }).waitFor();
@@ -709,16 +850,24 @@ try {
   await page.getByRole('heading', { name: 'Dashboard', exact: true, level: 2 }).waitFor();
   assert.equal(await page.getByText(/Enter Headcount|Students Ate|Guests Ate|Cost Per Head/i).count(), 0);
 
-  // 8. Monthly Report: all sheet views + finalization
+  // 8. Monthly Report: all sheet views & absence of misleading Finalize Month controls across switches and reload
   await page.locator('#nav-btn-report').click();
   await page.getByRole('heading', { name: 'Monthly Report', exact: true, level: 2 }).waitFor();
   assert.equal(await page.getByText(/Person-Days|Avg Cost Per Head|Cost \/ Head/i).count(), 0);
+  assert.equal(await page.locator('#finalize-report-btn').count(), 0);
+  assert.equal(await page.getByText(/Draft — Not Yet Finalized|Finalized on/i).count(), 0);
   assert(await page.getByText(/Daily Expenditure Breakdown/i).first().isVisible());
   for (const opt of ['opening', 'purchased', 'used', 'adjusted', 'closing']) {
     await page.getByLabel('Quantity sheet', { exact: true }).selectOption(opt);
   }
-  await page.locator('#finalize-report-btn').click();
-  assert(await page.getByText(/Finalized/i).first().isVisible());
+  await page.locator('#report-month-input, main input[type="month"]').first().fill('2025-11');
+  assert.equal(await page.locator('#finalize-report-btn').count(), 0);
+  assert.equal(await page.getByText(/Draft — Not Yet Finalized|Finalized on/i).count(), 0);
+  await applySessionProfile(adminProfile);
+  await page.locator('#nav-btn-report').click();
+  await page.getByRole('heading', { name: 'Monthly Report', exact: true, level: 2 }).waitFor();
+  assert.equal(await page.locator('#finalize-report-btn').count(), 0);
+  assert.equal(await page.getByText(/Draft — Not Yet Finalized|Finalized on/i).count(), 0);
 
   // 8b. Monthly Report Excel export (.xlsx) + short month + print/PDF verification
   assert(await page.locator('#download-excel-btn').isVisible());
@@ -897,10 +1046,31 @@ try {
   assert.equal(dec2025Summary.getRow(dec2025Summary.rowCount).getCell(5).value, 430);
   txns = savedTxnsBackup;
 
-  // 8d. Stock Handover view-only screen: missing state, Oct 2 kg + Nov 10 kg = Nov 12 kg, 0 vs Not recorded
+  // 8d. Stock Handover view-only screen: unavailable/denied/error states, stale-clearing, strict confirmations, conversions, conflicts, and 2 + 10 = 12
+  stockHandoverResponse = {
+    status: 404,
+    body: { message: "Could not find the table 'public.stock_handovers'", code: 'PGRST205' },
+  };
+  await applySessionProfile(adminProfile);
   await page.locator('#nav-btn-stock-handover').click();
   await page.getByRole('heading', { name: 'Stock Handover', exact: true, level: 2 }).waitFor();
-  await page.locator('#handover-missing-notice').waitFor();
+  await page.locator('#handover-source-alert[data-handover-status="unavailable"]').waitFor();
+  assert((await page.locator('[data-handover-key="cumin"]').innerText()).includes('Not recorded'));
+
+  stockHandoverResponse = {
+    status: 403,
+    body: { message: 'permission denied for table stock_handovers', code: '42501' },
+  };
+  await applySessionProfile(adminProfile);
+  await page.locator('#nav-btn-stock-handover').click();
+  await page.locator('#handover-source-alert[data-handover-status="denied"]').waitFor();
+
+  stockHandoverResponse = null;
+  stockHandoversMock = [];
+  await applySessionProfile(adminProfile);
+  await page.locator('#nav-btn-stock-handover').click();
+  await page.getByRole('heading', { name: 'Stock Handover', exact: true, level: 2 }).waitFor();
+  await page.locator('#handover-missing-notice[data-handover-status="ready"]').waitFor();
   assert.equal(await page.locator('#stock-handover-table tbody tr').count(), 62);
   assert.equal(await page.locator('[data-handover-key="cumin"]').count(), 1);
   assert.equal(await page.locator('[data-handover-key="ragi-flour"]').count(), 1);
@@ -909,14 +1079,20 @@ try {
   assert.equal(await page.locator('main button').count(), 0);
   assert.equal(await page.locator('main form').count(), 0);
 
-  const jeeraIng = ingredients.find((i) => i.name === 'Cumin Seeds')!;
   stockHandoversMock = [
-    { month: '2026-10', ingredient_id: jeeraIng.id, total_handover_quantity: 5, leftover_quantity: 2, confirmed: true },
-    { month: '2026-11', ingredient_id: jeeraIng.id, newly_issued_quantity: 10, total_handover_quantity: null, leftover_quantity: null, confirmed: true },
+    { month: '2026-10', ingredient_id: cumin.id, leftover_quantity: 2, unit: 'kg', confirmed: true },
+    { month: '2026-11', ingredient_id: cumin.id, newly_issued_quantity: 10, total_handover_quantity: null, leftover_quantity: null, unit: 'kg', confirmed: true },
+    { month: '2026-10', ingredient_id: sugar.id, leftover_quantity: 2000, unit: 'g', confirmed: true },
+    { month: '2026-11', ingredient_id: sugar.id, newly_issued_quantity: 20, unit: '500g Pack', confirmed: true },
     { month: '2026-11', ingredient_id: ragi.id, total_handover_quantity: 18, leftover_quantity: null, confirmed: true },
     { month: '2026-10', ingredient_id: toorDal.id, leftover_quantity: 0, confirmed: true },
     { month: '2026-11', ingredient_id: toorDal.id, newly_issued_quantity: 0, leftover_quantity: 0, confirmed: true },
-    { month: '2026-11', ingredient_id: rice.id, total_handover_quantity: 50, leftover_quantity: 20, confirmed: false },
+    { month: '2026-11', ingredient_id: rice.id, total_handover_quantity: 50, newly_issued_quantity: 25, leftover_quantity: 20 },
+    { month: '2026-10', ingredient_id: wheat.id, leftover_quantity: 2, unit: 'box', confirmed: true },
+    { month: '2026-11', ingredient_id: wheat.id, newly_issued_quantity: 10, unit: 'kg', confirmed: true },
+    { month: '2026-10', ingredient_id: gram.id, leftover_quantity: 3, unit: 'kg', confirmed: true },
+    { month: '2026-11', ingredient_id: gram.id, newly_issued_quantity: 5, unit: 'kg', confirmed: true },
+    { month: '2026-11', ingredient_id: gram.id, newly_issued_quantity: 9, unit: 'kg', confirmed: true },
   ];
   await applySessionProfile(adminProfile);
   await page.locator('#nav-btn-stock-handover').click();
@@ -924,22 +1100,35 @@ try {
 
   await page.locator('#handover-month-input').fill('2026-10');
   const octJeeraCells = page.locator('[data-handover-key="cumin"] td');
-  assert((await octJeeraCells.nth(3).innerText()).includes('5 kg'));
+  assert((await octJeeraCells.nth(3).innerText()).includes('Not recorded'));
   assert((await octJeeraCells.nth(4).innerText()).includes('2 kg'));
   assert((await page.locator('[data-handover-key="toor-dal"] td').nth(4).innerText()).includes('0 kg'));
 
   await page.locator('#handover-month-input').fill('2026-11');
+  await page.locator('#handover-flagged-banner').waitFor();
   const novJeeraCells = page.locator('[data-handover-key="cumin"] td');
   assert((await novJeeraCells.nth(3).innerText()).includes('12 kg'));
   assert((await novJeeraCells.nth(4).innerText()).includes('Not recorded'));
+  const novSugarCells = page.locator('[data-handover-key="sugar"] td');
+  assert((await novSugarCells.nth(3).innerText()).includes('12 kg'));
   const novRagiCells = page.locator('[data-handover-key="ragi-flour"] td');
-  assert((await novRagiCells.nth(3).innerText()).includes('18 kg'));
+  assert((await novRagiCells.nth(3).innerText()).includes('Not recorded'));
   assert((await novRagiCells.nth(4).innerText()).includes('Not recorded'));
   const novDalCells = page.locator('[data-handover-key="toor-dal"] td');
   assert((await novDalCells.nth(3).innerText()).includes('0 kg'));
   assert((await novDalCells.nth(4).innerText()).includes('0 kg'));
   assert((await page.locator('[data-handover-key="rice"] td').nth(3).innerText()).includes('Not recorded'));
-  assert((await page.locator('[data-handover-key="gram-flour"] td').nth(3).innerText()).includes('Not recorded'));
+  assert((await page.locator('[data-handover-key="wheat-flour"] td').nth(3).innerText()).includes('Flagged'));
+  assert((await page.locator('[data-handover-key="gram-flour"] td').nth(3).innerText()).includes('Flagged'));
+
+  stockHandoverResponse = { status: 500, body: { message: 'Simulated handover fetch timeout' } };
+  await applySessionProfile(adminProfile);
+  await page.locator('#nav-btn-stock-handover').click();
+  await page.locator('#handover-source-alert[data-handover-status="error"]').waitFor();
+  await page.locator('#handover-month-input').fill('2026-11');
+  assert(!(await page.locator('[data-handover-key="cumin"] td').nth(3).innerText()).includes('12 kg'));
+  assert((await page.locator('[data-handover-key="cumin"] td').nth(3).innerText()).includes('Not recorded'));
+  stockHandoverResponse = null;
   stockHandoversMock = [];
 
   // 9. Audit Log: verifies EDIT_USAGE + STOCK_ADJUSTMENT + Filters

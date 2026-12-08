@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeftRight, Calendar, Eye, Info, Search } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Calendar, Eye, Info, Lock, Search, ServerCrash } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { localDate } from '../lib/dailySheet';
 import {
@@ -14,13 +14,21 @@ import {
  * month-end Leftover per tracked daily-sheet ingredient.
  */
 export function StockHandoverView() {
-  const { ingredients, stockHandovers } = useApp();
+  const { ingredients, stockHandovers, stockHandoverState } = useApp();
   const [selectedMonth, setSelectedMonth] = useState<string>(() => localDate().slice(0, 7));
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  const isSourceDegraded =
+    stockHandoverState.status === 'unavailable' ||
+    stockHandoverState.status === 'denied' ||
+    stockHandoverState.status === 'error';
+
+  // Never render stale handover quantities when the source is unavailable, denied, or failed.
+  const effectiveHandoverRecords = isSourceDegraded ? [] : stockHandovers;
+
   const summary = useMemo(
-    () => buildMonthlyStockHandover(ingredients, stockHandovers, selectedMonth),
-    [ingredients, stockHandovers, selectedMonth],
+    () => buildMonthlyStockHandover(ingredients, effectiveHandoverRecords, selectedMonth),
+    [ingredients, effectiveHandoverRecords, selectedMonth],
   );
 
   const visibleRows = useMemo(() => {
@@ -32,6 +40,13 @@ export function StockHandoverView() {
         r.teluguName.toLowerCase().includes(q),
     );
   }, [summary.rows, searchQuery]);
+
+  const sourceAlertTitle =
+    stockHandoverState.status === 'unavailable'
+      ? 'Stock Handover source unavailable (table missing)'
+      : stockHandoverState.status === 'denied'
+        ? 'Access denied to confirmed Stock Handover records'
+        : 'Failed to load Stock Handover records';
 
   return (
     <motion.div
@@ -62,7 +77,7 @@ export function StockHandoverView() {
         </span>
       </div>
 
-      {/* Month Selector & Definition Key */}
+      {/* Month Selector & Search */}
       <div className="bg-white border border-[#e4e1d8] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
         <div className="flex items-center gap-2">
           <Calendar size={18} className="text-[#163e2c]" />
@@ -100,49 +115,101 @@ export function StockHandoverView() {
         </div>
       </div>
 
-      {/* Confirmed Source Notice / Missing Data Disclosure */}
-      {!summary.hasAnyConfirmedData ? (
+      {/* Source Status / Missing Data / Flagged Conflicts Disclosure */}
+      {isSourceDegraded ? (
         <div
-          id="handover-missing-notice"
-          className="bg-[#fef8e8] border border-[#e3c36e] rounded-xl p-4 text-xs text-[#7c5508] flex items-start gap-3"
+          id="handover-source-alert"
+          data-handover-status={stockHandoverState.status}
+          className="bg-[#faeaea] border border-[#942426]/30 rounded-xl p-4 text-xs text-[#6e1a1c] flex items-start gap-3"
         >
-          <Info size={18} className="shrink-0 mt-0.5 text-[#b7791f]" />
-          <div className="space-y-1.5">
-            <p className="font-semibold text-[13px] text-[#5e3f04]">
-              No confirmed Stock Handover records available for {summary.monthLabel}
-            </p>
-            <ul className="list-disc pl-4 space-y-1 text-[#7c5508]">
-              {summary.missingSourceDetails.map((detail, idx) => (
-                <li key={idx}>{detail}</li>
-              ))}
-            </ul>
-            <p className="text-[11px] text-[#8d6714]">
-              Missing values stay marked as <strong>Not recorded</strong> — this screen never estimates Leftover from current stock, assumes delivery splits, or adds unconfirmed entry forms.
+          {stockHandoverState.status === 'denied' ? (
+            <Lock size={18} className="shrink-0 mt-0.5 text-[#942426]" />
+          ) : stockHandoverState.status === 'error' ? (
+            <ServerCrash size={18} className="shrink-0 mt-0.5 text-[#942426]" />
+          ) : (
+            <AlertTriangle size={18} className="shrink-0 mt-0.5 text-[#942426]" />
+          )}
+          <div className="space-y-1">
+            <p className="font-semibold text-[13px] text-[#6e1a1c]">{sourceAlertTitle}</p>
+            <p>{stockHandoverState.message}</p>
+            <p className="text-[11px] text-[#7c3032]">
+              Previous figures have been cleared so stale data is not displayed, and values remain{' '}
+              <strong>Not recorded</strong> until a verified read succeeds.
             </p>
           </div>
         </div>
       ) : (
-        <div
-          id="handover-status-summary"
-          className="bg-white border border-[#e4e1d8] rounded-xl px-4 py-3 text-xs text-[#55605b] flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-[0_1px_3px_rgba(17,24,21,0.04)]"
-        >
-          <div>
-            Showing <strong className="text-[#111815]">{summary.monthLabel}</strong>:{' '}
-            <span className="font-mono-fig font-semibold text-[#163e2c]">
-              {summary.confirmedTotalCount}/{summary.rows.length}
-            </span>{' '}
-            Total Handover confirmed &middot;{' '}
-            <span className="font-mono-fig font-semibold text-[#163e2c]">
-              {summary.confirmedLeftoverCount}/{summary.rows.length}
-            </span>{' '}
-            Leftover confirmed
-          </div>
-          {summary.missingSourceDetails.length > 0 && (
-            <span className="text-[11px] text-[#942426] font-medium">
-              Unrecorded items remain marked &ldquo;Not recorded&rdquo;.
-            </span>
+        <>
+          {summary.flaggedCount > 0 && (
+            <div
+              id="handover-flagged-banner"
+              className="bg-[#faeaea] border border-[#942426]/30 rounded-xl p-4 text-xs text-[#6e1a1c] flex items-start gap-3"
+            >
+              <AlertTriangle size={18} className="shrink-0 mt-0.5 text-[#942426]" />
+              <div className="space-y-1">
+                <p className="font-semibold text-[13px] text-[#6e1a1c]">
+                  {summary.flaggedCount} ingredient(s) flagged for conflicting records or unknown units in {summary.monthLabel}
+                </p>
+                <p>
+                  Conflicting confirmed records or incompatible units are withheld and marked{' '}
+                  <strong>Flagged</strong> instead of silently picking a value or relabeling units.
+                </p>
+              </div>
+            </div>
           )}
-        </div>
+
+          {!summary.hasAnyConfirmedData ? (
+            <div
+              id="handover-missing-notice"
+              data-handover-status={stockHandoverState.status}
+              className="bg-[#fef8e8] border border-[#e3c36e] rounded-xl p-4 text-xs text-[#7c5508] flex items-start gap-3"
+            >
+              <Info size={18} className="shrink-0 mt-0.5 text-[#b7791f]" />
+              <div className="space-y-1.5">
+                <p className="font-semibold text-[13px] text-[#5e3f04]">
+                  No confirmed Stock Handover records available for {summary.monthLabel}
+                </p>
+                <ul className="list-disc pl-4 space-y-1 text-[#7c5508]">
+                  {summary.missingSourceDetails.map((detail, idx) => (
+                    <li key={idx}>{detail}</li>
+                  ))}
+                </ul>
+                <p className="text-[11px] text-[#8d6714]">
+                  Missing or unconfirmed values stay marked as <strong>Not recorded</strong> — this screen never estimates Leftover from current stock, treats missing values as zero, or adds an entry form.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div
+              id="handover-status-summary"
+              data-handover-status={stockHandoverState.status}
+              className="bg-white border border-[#e4e1d8] rounded-xl px-4 py-3 text-xs text-[#55605b] flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-[0_1px_3px_rgba(17,24,21,0.04)]"
+            >
+              <div>
+                Showing <strong className="text-[#111815]">{summary.monthLabel}</strong>:{' '}
+                <span className="font-mono-fig font-semibold text-[#163e2c]">
+                  {summary.confirmedTotalCount}/{summary.rows.length}
+                </span>{' '}
+                Total Handover confirmed &middot;{' '}
+                <span className="font-mono-fig font-semibold text-[#163e2c]">
+                  {summary.confirmedLeftoverCount}/{summary.rows.length}
+                </span>{' '}
+                Leftover confirmed
+                {summary.unconfirmedRecordCount > 0 && (
+                  <span className="text-[#8d6714]">
+                    {' '}
+                    &middot; {summary.unconfirmedRecordCount} unconfirmed record(s) ignored
+                  </span>
+                )}
+              </div>
+              {summary.missingSourceDetails.length > 0 && (
+                <span className="text-[11px] text-[#942426] font-medium">
+                  Unrecorded items remain marked &ldquo;Not recorded&rdquo;.
+                </span>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       {/* Read-Only Handover Table */}
@@ -178,12 +245,16 @@ export function StockHandoverView() {
                 visibleRows.map((row) => {
                   const hasTotal = row.totalHandover !== null;
                   const hasLeftover = row.leftover !== null;
+                  const isLeftoverFlagged =
+                    !hasLeftover &&
+                    (row.issues.some((msg) => msg.includes(`(${summary.month})`) && msg.includes('Leftover')) ||
+                      row.issues.some((msg) => msg.includes(`for ${summary.month}`)));
 
                   let breakdownText: string | null = null;
                   if (row.totalSource === 'calculated_split') {
                     breakdownText = `${formatHandoverQuantity(row.previousLeftover, row.unit)} prev. leftover + ${formatHandoverQuantity(row.newlyIssued, row.unit)} newly issued`;
-                  } else if (row.totalSource === 'confirmed_combined') {
-                    breakdownText = 'Confirmed combined total';
+                  } else if (row.issues.length > 0) {
+                    breakdownText = row.issues.join(' · ');
                   } else if (row.previousLeftover !== null || row.newlyIssued !== null) {
                     breakdownText = `Prev. leftover: ${formatHandoverQuantity(row.previousLeftover, row.unit)} · Newly issued: ${formatHandoverQuantity(row.newlyIssued, row.unit)}`;
                   }
@@ -215,6 +286,17 @@ export function StockHandoverView() {
                               </span>
                             )}
                           </div>
+                        ) : row.totalSource === 'flagged' ? (
+                          <div>
+                            <span className="inline-block font-sans px-2 py-0.5 rounded bg-[#faeaea] text-[#942426] border border-[#942426]/25 text-[11px] font-semibold">
+                              Flagged
+                            </span>
+                            {breakdownText && (
+                              <span className="block font-sans text-[10px] text-[#942426] mt-0.5">
+                                {breakdownText}
+                              </span>
+                            )}
+                          </div>
                         ) : (
                           <div>
                             <span className="inline-block font-sans px-2 py-0.5 rounded bg-[#f3f2ed] text-[#55605b] text-[11px] font-medium">
@@ -232,6 +314,10 @@ export function StockHandoverView() {
                         {hasLeftover ? (
                           <span className="font-bold text-[#111815]">
                             {formatHandoverQuantity(row.leftover, row.unit)}
+                          </span>
+                        ) : isLeftoverFlagged ? (
+                          <span className="inline-block font-sans px-2 py-0.5 rounded bg-[#faeaea] text-[#942426] border border-[#942426]/25 text-[11px] font-semibold">
+                            Flagged
                           </span>
                         ) : (
                           <span className="inline-block font-sans px-2 py-0.5 rounded bg-[#f3f2ed] text-[#55605b] text-[11px] font-medium">

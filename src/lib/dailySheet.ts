@@ -574,6 +574,243 @@ export function getEffectiveDailyRemarks(
   return mergeDailyRemarks(entries);
 }
 
+export function resolveHistoricalUsageRate(
+  ingredient: Ingredient,
+  date: string,
+  allTransactions: StockTransaction[],
+): { status: 'ok'; rate: number } | { status: 'flagged'; rate: null; reason: string } {
+  const ingTxns = allTransactions.filter((t) => t.ingredient_id === ingredient.ingredient_id);
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+
+  let ledgerSum = 0;
+  let hasPurchaseFromDate = false;
+  let hasMissingCost = false;
+  let hasMissingDate = false;
+
+  const normalized: Array<{
+    txn: StockTransaction;
+    effDate: string;
+    qty: number;
+    cost: number | null;
+  }> = [];
+
+  for (const t of ingTxns) {
+    const resolved = resolveTransactionDate(t);
+    if (resolved.flagged || !resolved.date) {
+      hasMissingDate = true;
+      break;
+    }
+    const qty = Number(t.quantity);
+    const rawCost =
+      t.total_cost != null && Number.isFinite(Number(t.total_cost)) ? Number(t.total_cost) : null;
+    ledgerSum = roundQuantity(ledgerSum + qty);
+    if (t.txn_type === 'purchase' && qty > 0) {
+      if (resolved.date >= date) hasPurchaseFromDate = true;
+      if (resolved.date <= date && (rawCost === null || rawCost < 0)) hasMissingCost = true;
+    }
+    normalized.push({ txn: t, effDate: resolved.date, qty, cost: rawCost });
+  }
+
+  if (hasMissingDate) {
+    return {
+      status: 'flagged',
+      rate: null,
+      reason: `Historical rate for ${ingredient.name} on ${date} cannot be determined because a ledger entry has no reliable date. Flagged for review.`,
+    };
+  }
+
+  if (hasMissingCost) {
+    return {
+      status: 'flagged',
+      rate: null,
+      reason: `Historical rate for ${ingredient.name} on ${date} cannot be determined reliably because a purchase entry lacks cost history. Flagged for review.`,
+    };
+  }
+
+  if (!hasPurchaseFromDate) {
+    const curr = Number(ingredient.current_price);
+    if (!Number.isFinite(curr) || curr < 0) {
+      return {
+        status: 'flagged',
+        rate: null,
+        reason: `Historical rate for ${ingredient.name} on ${date} is missing. Flagged for review.`,
+      };
+    }
+    return { status: 'ok', rate: curr };
+  }
+
+  const openingStock = roundQuantity(Number(ingredient.current_stock || 0) - ledgerSum);
+  if (Math.abs(openingStock) > 0.0005) {
+    // Un-ledgered opening stock cannot be replayed after a subsequent purchase:
+    // use only an uninterrupted stored historical usage rate on or before `date`.
+    const purchaseDates = normalized
+      .filter((x) => x.txn.txn_type === 'purchase' && x.qty > 0)
+      .map((x) => x.effDate);
+
+    const candidateDates = [
+      ...new Set(
+        normalized
+          .filter(
+            (x) =>
+              x.txn.txn_type === 'usage' &&
+              x.effDate <= date &&
+              !purchaseDates.some((pd) => pd >= x.effDate && pd <= date),
+          )
+          .map((x) => x.effDate),
+      ),
+    ].sort((a, b) => b.localeCompare(a));
+
+    if (candidateDates.length > 0) {
+      const storedDate = candidateDates[0];
+      const dayUsages = normalized
+        .filter((x) => x.txn.txn_type === 'usage' && x.effDate === storedDate)
+        .map((x) => x.txn);
+      const storedCheck = resolveIngredientHistoricalPrice(
+        ingredient,
+        storedDate,
+        dayUsages,
+        allTransactions,
+      );
+      if (storedCheck.status === 'ok' && storedCheck.rate !== null) {
+        return { status: 'ok', rate: storedCheck.rate };
+      }
+    }
+
+    return {
+      status: 'flagged',
+      rate: null,
+      reason: `Historical rate for ${ingredient.name} on ${date} cannot be determined reliably because later purchases changed current price and opening stock history is missing. Flagged for review.`,
+    };
+  }
+
+  // Group transactions on or before `date` by effective Asia/Kolkata calendar date.
+  const byDate = new Map<string, typeof normalized>();
+  for (const row of normalized) {
+    if (row.effDate > date) continue;
+    const list = byDate.get(row.effDate);
+    if (list) list.push(row);
+    else byDate.set(row.effDate, [row]);
+  }
+
+  const priorDates = [...byDate.keys()].filter((d) => d < date).sort((a, b) => a.localeCompare(b));
+  let simStock = 0;
+  let simRate: number | null = null;
+
+  for (const d of priorDates) {
+    const rows = byDate.get(d)!;
+    let pQty = 0;
+    let pCost = 0;
+    let uQty = 0;
+    let uCost = 0;
+    let uBadCost = false;
+    let aQty = 0;
+
+    for (const r of rows) {
+      if (r.txn.txn_type === 'purchase' && r.qty > 0) {
+        pQty = roundQuantity(pQty + r.qty);
+        pCost += r.cost ?? 0;
+      } else if (r.txn.txn_type === 'usage') {
+        const absQ = Math.abs(r.qty);
+        if (r.qty >= 0 || r.cost === null || r.cost < 0) uBadCost = true;
+        uQty = roundQuantity(uQty + absQ);
+        uCost += r.cost ?? 0;
+      } else if (r.txn.txn_type === 'adjustment') {
+        aQty = roundQuantity(aQty + r.qty);
+      }
+    }
+
+    const preStock = Math.max(simStock, 0);
+    if (pQty > 0) {
+      if (uQty > 0 && uBadCost) {
+        return {
+          status: 'flagged',
+          rate: null,
+          reason: `Historical rate for ${ingredient.name} on ${date} cannot be determined reliably because usage on ${d} lacks saved cost. Flagged for review.`,
+        };
+      }
+      if (aQty !== 0) {
+        const postRate =
+          preStock + pQty > 0
+            ? round2((preStock * (simRate ?? 0) + pCost) / (preStock + pQty))
+            : null;
+        if (
+          preStock <= 0.0005 ||
+          simRate === null ||
+          postRate === null ||
+          Math.abs(simRate - postRate) > 0.01
+        ) {
+          return {
+            status: 'flagged',
+            rate: null,
+            reason: `Historical rate for ${ingredient.name} on ${date} is ambiguous because ${d} mixed a stock adjustment and a price-changing purchase on the same day. Flagged for review.`,
+          };
+        }
+      }
+      simStock = roundQuantity(simStock + pQty - uQty + aQty);
+      if (simStock > 0) {
+        if (uQty > 0 || aQty !== 0) {
+          const val = Math.max(
+            preStock * (simRate ?? 0) + pCost - uCost + aQty * (simRate ?? 0),
+            0,
+          );
+          simRate = round2(val / simStock);
+        } else {
+          simRate = round2((preStock * (simRate ?? 0) + pCost) / (preStock + pQty));
+        }
+      } else {
+        simRate = null;
+      }
+    } else {
+      simStock = roundQuantity(simStock - uQty + aQty);
+      if (simStock <= 0) simRate = null;
+    }
+  }
+
+  const targetPurchases = (byDate.get(date) || []).filter(
+    (r) => r.txn.txn_type === 'purchase' && r.qty > 0,
+  );
+  if (targetPurchases.length === 0) {
+    if (simRate === null || simStock <= 0.0005) {
+      return {
+        status: 'flagged',
+        rate: null,
+        reason: `Historical rate for ${ingredient.name} on ${date} cannot be determined reliably because no priced stock was available in the ledger for that date. Flagged for review.`,
+      };
+    }
+    return { status: 'ok', rate: simRate };
+  }
+
+  const dayPQty = roundQuantity(targetPurchases.reduce((s, r) => s + r.qty, 0));
+  const dayPCost = targetPurchases.reduce((s, r) => s + (r.cost ?? 0), 0);
+  const unitRates = targetPurchases.map((r) => (r.cost ?? 0) / r.qty);
+  const minPRate = Math.min(...unitRates);
+  const maxPRate = Math.max(...unitRates);
+
+  const preStock = Math.max(simStock, 0);
+  const postDayRate = round2((preStock * (simRate ?? 0) + dayPCost) / (preStock + dayPQty));
+
+  if (simStock <= 0.0005) {
+    if (maxPRate - minPRate > 0.01) {
+      return {
+        status: 'flagged',
+        rate: null,
+        reason: `Historical rate for ${ingredient.name} on ${date} is ambiguous because multiple purchases at different rates share that date without reliable same-day ordering. Flagged for review.`,
+      };
+    }
+    return { status: 'ok', rate: postDayRate };
+  }
+
+  if (simRate !== null && Math.abs(simRate - postDayRate) <= 0.01 && maxPRate - minPRate <= 0.01) {
+    return { status: 'ok', rate: simRate };
+  }
+
+  return {
+    status: 'flagged',
+    rate: null,
+    reason: `Historical rate for ${ingredient.name} on ${date} is ambiguous because purchases on that same date changed the weighted-average rate without reliable same-day ordering. Flagged for review.`,
+  };
+}
+
 export function resolveIngredientHistoricalPrice(
   ingredient: Ingredient,
   date: string,
@@ -691,25 +928,20 @@ export function resolveIngredientHistoricalPrice(
     return { status: 'ok', rate, oldQty, oldCost };
   }
 
-  const hasLaterPurchase = allTransactions.some((t) => {
-    if (t.ingredient_id !== ingredient.ingredient_id || t.txn_type !== 'purchase') return false;
-    const { date: txnDate } = resolveTransactionDate(t);
-    return Boolean(txnDate) && txnDate > date;
-  });
-
-  if (hasLaterPurchase) {
+  const resolved = resolveHistoricalUsageRate(ingredient, date, allTransactions);
+  if (resolved.status === 'flagged') {
     return {
       status: 'flagged',
       rate: null,
       oldQty: 0,
       oldCost: 0,
-      reason: `Historical rate for ${ingredient.name} on ${date} cannot be determined reliably because later purchases changed current price. Flagged for review.`,
+      reason: resolved.reason,
     };
   }
 
   return {
     status: 'ok',
-    rate: Number(ingredient.current_price) || 0,
+    rate: resolved.rate,
     oldQty: 0,
     oldCost: 0,
   };

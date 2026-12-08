@@ -19,6 +19,247 @@ create policy "Allow read daily_sheet_remarks" on public.daily_sheet_remarks
 drop function if exists public.update_daily_usage(uuid, date, jsonb, text, text);
 drop function if exists public.update_daily_usage(uuid, date, jsonb, text, text, text);
 
+create or replace function public.resolve_historical_usage_rate(
+  p_ingredient_id uuid,
+  p_usage_date date,
+  p_curr_stock numeric,
+  p_curr_price numeric,
+  p_ing_name text default null
+) returns numeric
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_name text := coalesce(p_ing_name, 'Ingredient');
+  v_ledger_sum numeric := 0;
+  v_opening_stock numeric := 0;
+  v_has_purchase_from_date boolean := false;
+  v_has_missing_cost boolean := false;
+  v_has_missing_date boolean := false;
+  v_sim_stock numeric := 0;
+  v_sim_rate numeric := null;
+  v_pre_stock numeric := 0;
+  v_day record;
+  v_target_p_qty numeric := 0;
+  v_target_p_cost numeric := 0;
+  v_target_p_min_rate numeric := null;
+  v_target_p_max_rate numeric := null;
+  v_post_day_rate numeric := null;
+  v_stored_date date := null;
+  v_r record;
+  v_r_qty numeric;
+  v_r_unit_price numeric;
+  v_explicit_price numeric := null;
+  v_max_lower numeric := null;
+  v_min_upper numeric := null;
+  v_r_lower numeric;
+  v_r_upper numeric;
+  v_sum_qty numeric := 0;
+  v_sum_cost numeric := 0;
+  v_row_count integer := 0;
+  v_has_txn_unit_price boolean := exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'stock_transactions' and column_name = 'unit_price'
+  );
+begin
+  if p_ing_name is null then
+    select name into v_name from public.ingredients where id = p_ingredient_id;
+    v_name := coalesce(v_name, 'Ingredient');
+  end if;
+
+  select
+    coalesce(sum(quantity), 0),
+    coalesce(bool_or(txn_type = 'purchase' and quantity > 0 and coalesce(usage_date, (created_at at time zone 'Asia/Kolkata')::date) >= p_usage_date), false),
+    coalesce(bool_or(txn_type = 'purchase' and quantity > 0 and coalesce(usage_date, (created_at at time zone 'Asia/Kolkata')::date) <= p_usage_date and (total_cost is null or total_cost < 0)), false),
+    coalesce(bool_or(usage_date is null and created_at is null), false)
+  into v_ledger_sum, v_has_purchase_from_date, v_has_missing_cost, v_has_missing_date
+  from public.stock_transactions
+  where ingredient_id = p_ingredient_id;
+
+  if v_has_missing_date then
+    raise exception 'Historical rate for % on % cannot be determined because a ledger entry has no reliable date. Flagged for review.', v_name, p_usage_date;
+  end if;
+
+  if v_has_missing_cost then
+    raise exception 'Historical rate for % on % cannot be determined reliably because a purchase entry lacks cost history. Flagged for review.', v_name, p_usage_date;
+  end if;
+
+  if not v_has_purchase_from_date then
+    if p_curr_price is null or p_curr_price < 0 then
+      raise exception 'Historical rate for % on % is missing. Flagged for review.', v_name, p_usage_date;
+    end if;
+    return p_curr_price;
+  end if;
+
+  v_opening_stock := coalesce(p_curr_stock, 0) - v_ledger_sum;
+
+  if abs(v_opening_stock) > 0.0005 then
+    select coalesce(u.usage_date, (u.created_at at time zone 'Asia/Kolkata')::date)
+    into v_stored_date
+    from public.stock_transactions u
+    where u.ingredient_id = p_ingredient_id
+      and u.txn_type = 'usage'
+      and coalesce(u.usage_date, (u.created_at at time zone 'Asia/Kolkata')::date) <= p_usage_date
+      and not exists (
+        select 1 from public.stock_transactions p
+        where p.ingredient_id = p_ingredient_id
+          and p.txn_type = 'purchase'
+          and p.quantity > 0
+          and coalesce(p.usage_date, (p.created_at at time zone 'Asia/Kolkata')::date)
+              between coalesce(u.usage_date, (u.created_at at time zone 'Asia/Kolkata')::date) and p_usage_date
+      )
+    order by coalesce(u.usage_date, (u.created_at at time zone 'Asia/Kolkata')::date) desc
+    limit 1;
+
+    if v_stored_date is not null then
+      for v_r in
+        select * from public.stock_transactions
+        where ingredient_id = p_ingredient_id
+          and txn_type = 'usage'
+          and coalesce(usage_date, (created_at at time zone 'Asia/Kolkata')::date) = v_stored_date
+        order by id
+      loop
+        v_r_qty := -v_r.quantity;
+        if v_r_qty > 0 then
+          v_r_unit_price := null;
+          if v_has_txn_unit_price then
+            v_r_unit_price := (to_jsonb(v_r) ->> 'unit_price')::numeric;
+          end if;
+          if v_r_unit_price is not null and v_r_unit_price >= 0
+             and (v_r.total_cost is null or abs(round(v_r_qty * v_r_unit_price, 2) - v_r.total_cost) <= 0.02) then
+            if v_explicit_price is not null and abs(v_explicit_price - v_r_unit_price) > 0.0001 then
+              v_row_count := 0;
+              exit;
+            end if;
+            v_explicit_price := v_r_unit_price;
+            v_r_lower := v_r_unit_price;
+            v_r_upper := v_r_unit_price;
+          elsif v_r.total_cost is not null and v_r.total_cost > 0 then
+            v_r_lower := (v_r.total_cost - 0.0051) / v_r_qty;
+            v_r_upper := (v_r.total_cost + 0.0051) / v_r_qty;
+          else
+            v_row_count := 0;
+            exit;
+          end if;
+
+          v_max_lower := case when v_max_lower is null then v_r_lower else greatest(v_max_lower, v_r_lower) end;
+          v_min_upper := case when v_min_upper is null then v_r_upper else least(v_min_upper, v_r_upper) end;
+          v_sum_qty := v_sum_qty + v_r_qty;
+          v_sum_cost := v_sum_cost + coalesce(v_r.total_cost, round(v_r_qty * v_r_unit_price, 2));
+          v_row_count := v_row_count + 1;
+        end if;
+      end loop;
+
+      if v_row_count > 0 and v_sum_qty > 0 and v_max_lower <= v_min_upper + 0.000001
+         and (v_explicit_price is null or (v_explicit_price >= v_max_lower - 0.000001 and v_explicit_price <= v_min_upper + 0.000001)) then
+        return coalesce(v_explicit_price, round(v_sum_cost / v_sum_qty, 4));
+      end if;
+    end if;
+
+    raise exception 'Historical rate for % on % cannot be determined reliably because later purchases changed current price and opening stock history is missing. Flagged for review.', v_name, p_usage_date;
+  end if;
+
+  for v_day in
+    with eff as (
+      select
+        coalesce(usage_date, (created_at at time zone 'Asia/Kolkata')::date) as eff_date,
+        txn_type,
+        quantity,
+        total_cost
+      from public.stock_transactions
+      where ingredient_id = p_ingredient_id
+        and coalesce(usage_date, (created_at at time zone 'Asia/Kolkata')::date) < p_usage_date
+    )
+    select
+      eff_date,
+      coalesce(sum(quantity) filter (where txn_type = 'purchase' and quantity > 0), 0) as p_qty,
+      coalesce(sum(total_cost) filter (where txn_type = 'purchase' and quantity > 0), 0) as p_cost,
+      coalesce(sum(-quantity) filter (where txn_type = 'usage'), 0) as u_qty,
+      coalesce(sum(total_cost) filter (where txn_type = 'usage'), 0) as u_cost,
+      coalesce(bool_or(txn_type = 'usage' and (quantity >= 0 or total_cost is null or total_cost < 0)), false) as u_bad_cost,
+      coalesce(sum(quantity) filter (where txn_type = 'adjustment'), 0) as a_qty
+    from eff
+    group by eff_date
+    order by eff_date asc
+  loop
+    v_pre_stock := greatest(v_sim_stock, 0);
+    if v_day.p_qty > 0 then
+      if v_day.u_qty > 0 and v_day.u_bad_cost then
+        raise exception 'Historical rate for % on % cannot be determined reliably because usage on % lacks saved cost. Flagged for review.', v_name, p_usage_date, v_day.eff_date;
+      end if;
+      if v_day.a_qty <> 0 then
+        v_post_day_rate := case
+          when (v_pre_stock + v_day.p_qty) > 0 then round((v_pre_stock * coalesce(v_sim_rate, 0) + v_day.p_cost) / (v_pre_stock + v_day.p_qty), 2)
+          else null
+        end;
+        if v_pre_stock <= 0.0005 or v_sim_rate is null or v_post_day_rate is null or abs(v_sim_rate - v_post_day_rate) > 0.01 then
+          raise exception 'Historical rate for % on % is ambiguous because % mixed a stock adjustment and a price-changing purchase on the same day. Flagged for review.', v_name, p_usage_date, v_day.eff_date;
+        end if;
+      end if;
+      v_sim_stock := v_sim_stock + v_day.p_qty - v_day.u_qty + v_day.a_qty;
+      if v_sim_stock > 0 then
+        if v_day.u_qty > 0 or v_day.a_qty <> 0 then
+          v_sim_rate := round(
+            greatest(
+              v_pre_stock * coalesce(v_sim_rate, 0) + v_day.p_cost - v_day.u_cost + (v_day.a_qty * coalesce(v_sim_rate, 0)),
+              0
+            ) / v_sim_stock,
+            2
+          );
+        else
+          v_sim_rate := round((v_pre_stock * coalesce(v_sim_rate, 0) + v_day.p_cost) / (v_pre_stock + v_day.p_qty), 2);
+        end if;
+      else
+        v_sim_rate := null;
+      end if;
+    else
+      v_sim_stock := v_sim_stock - v_day.u_qty + v_day.a_qty;
+      if v_sim_stock <= 0 then
+        v_sim_rate := null;
+      end if;
+    end if;
+  end loop;
+
+  select
+    coalesce(sum(quantity), 0),
+    coalesce(sum(total_cost), 0),
+    min(total_cost / quantity),
+    max(total_cost / quantity)
+  into v_target_p_qty, v_target_p_cost, v_target_p_min_rate, v_target_p_max_rate
+  from public.stock_transactions
+  where ingredient_id = p_ingredient_id
+    and txn_type = 'purchase'
+    and quantity > 0
+    and coalesce(usage_date, (created_at at time zone 'Asia/Kolkata')::date) = p_usage_date;
+
+  if v_target_p_qty = 0 then
+    if v_sim_rate is null or v_sim_stock <= 0.0005 then
+      raise exception 'Historical rate for % on % cannot be determined reliably because no priced stock was available in the ledger for that date. Flagged for review.', v_name, p_usage_date;
+    end if;
+    return v_sim_rate;
+  end if;
+
+  v_pre_stock := greatest(v_sim_stock, 0);
+  v_post_day_rate := round((v_pre_stock * coalesce(v_sim_rate, 0) + v_target_p_cost) / (v_pre_stock + v_target_p_qty), 2);
+
+  if v_sim_stock <= 0.0005 then
+    if (v_target_p_max_rate - v_target_p_min_rate) > 0.01 then
+      raise exception 'Historical rate for % on % is ambiguous because multiple purchases at different rates share that date without reliable same-day ordering. Flagged for review.', v_name, p_usage_date;
+    end if;
+    return v_post_day_rate;
+  end if;
+
+  if v_sim_rate is not null
+     and abs(v_sim_rate - v_post_day_rate) <= 0.01
+     and (v_target_p_max_rate - v_target_p_min_rate) <= 0.01 then
+    return v_sim_rate;
+  end if;
+
+  raise exception 'Historical rate for % on % is ambiguous because purchases on that same date changed the weighted-average rate without reliable same-day ordering. Flagged for review.', v_name, p_usage_date;
+end $$;
+revoke all on function public.resolve_historical_usage_rate(uuid,date,numeric,numeric,text) from public, anon, authenticated;
+
 create or replace function public.update_daily_usage(
   p_batch_id uuid, p_usage_date date, p_items jsonb,
   p_meal_type text default null, p_remarks text default null,
@@ -272,14 +513,8 @@ begin
         v_unit_price := coalesce(v_explicit_price, round(v_rate, 4));
         v_cost := round(v_item.new_qty * v_rate, 2);
       else
-        if exists (
-          select 1 from public.stock_transactions
-          where ingredient_id = v_ing.id and txn_type = 'purchase' and usage_date > p_usage_date
-        ) then
-          raise exception 'Historical rate for % on % cannot be determined reliably because later purchases changed current price. Flagged for review.', v_ing.name, p_usage_date;
-        end if;
-        v_rate := v_ing.current_price;
-        v_unit_price := v_ing.current_price;
+        v_rate := public.resolve_historical_usage_rate(v_ing.id, p_usage_date, v_curr_stock, v_ing.current_price, v_ing.name);
+        v_unit_price := v_rate;
         v_cost := round(v_item.new_qty * v_rate, 2);
       end if;
 
