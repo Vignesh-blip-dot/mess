@@ -130,7 +130,6 @@ export type PageId =
   | 'adjustment'
   | 'add-ingredient'
   | 'daily-usage'
-  | 'headcount'
   | 'report'
   | 'stock-handover'
   | 'audit-log'

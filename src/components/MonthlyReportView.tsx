@@ -125,9 +125,6 @@ export function MonthlyReportView() {
     closing: 'Closing Stock',
   };
 
-  const totalPersonDays = dailyRows.reduce((s, r) => s + (r.total_people || 0), 0);
-  const avgCostPerHead = totalPersonDays > 0 ? totalExpenditure / totalPersonDays : null;
-
   // Month adjustments
   const monthAdjustments = monthTxns.filter((t) => t.txn_type === 'adjustment');
 
@@ -193,7 +190,7 @@ export function MonthlyReportView() {
             Monthly Report
           </h2>
           <p className="text-sm text-[#55605b] mt-1">
-            Ingredient usage, purchases, day-wise headcount, and per-head mess charge.
+            Ingredient usage, purchases, and daily mess expenditure.
           </p>
         </div>
 
@@ -298,8 +295,8 @@ export function MonthlyReportView() {
           </div>
         </div>
 
-        {/* 5 Big Stat Boxes */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
+        {/* 3 Expenditure Stat Boxes */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
           <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
             <span className="text-[11px] text-[#55605b] block font-medium mb-1">
               Purchase Spend
@@ -316,28 +313,12 @@ export function MonthlyReportView() {
             </span>
           </div>
 
-          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
-            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
+          <div className="bg-[#e7f1ec] border border-[#163e2c]/25 p-3 rounded-lg">
+            <span className="text-[11px] text-[#163e2c] block font-bold mb-1 uppercase tracking-wide">
               Total Expenditure
             </span>
             <span className="font-mono-fig text-lg font-bold text-[#163e2c] block">
               {formatCurrency(totalExpenditure)}
-            </span>
-          </div>
-
-          <div className="bg-[#f8f7f4] border border-[#e4e1d8] p-3 rounded-lg">
-            <span className="text-[11px] text-[#55605b] block font-medium mb-1">Person-Days</span>
-            <span className="font-mono-fig text-lg font-bold text-[#111815] block">
-              {totalPersonDays || '—'}
-            </span>
-          </div>
-
-          <div className="bg-[#e7f1ec] border border-[#163e2c]/25 p-3 rounded-lg col-span-2 sm:col-span-1">
-            <span className="text-[11px] text-[#163e2c] block font-bold mb-1 uppercase tracking-wide">
-              Avg Cost Per Head
-            </span>
-            <span className="font-mono-fig text-lg font-bold text-[#163e2c] block">
-              {avgCostPerHead != null ? formatCurrency(avgCostPerHead) : '—'}
             </span>
           </div>
         </div>
@@ -346,11 +327,11 @@ export function MonthlyReportView() {
       {/* Daily Breakdown Table */}
       <div className="report-page bg-white border border-[#e4e1d8] rounded-xl p-5 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
         <h3 className="font-serif text-base font-bold text-[#111815] mb-3 pb-2 border-b border-[#e4e1d8]">
-          Daily Attendance &amp; Cost Breakdown ({monthLabel})
+          Daily Expenditure Breakdown ({monthLabel})
         </h3>
         {dailyRows.length === 0 ? (
           <div className="text-center py-8 text-xs text-[#55605b]">
-            No daily headcount or expenditure entries logged in {monthLabel}.
+            No daily expenditure entries logged in {monthLabel}.
           </div>
         ) : (
           <div className="overflow-x-auto custom-scrollbar">
@@ -359,10 +340,6 @@ export function MonthlyReportView() {
                 <tr className="bg-[#f6f6f3] border-y border-[#e4e1d8] font-bold text-[#55605b] uppercase tracking-wider">
                   <th className="py-2.5 px-2.5">Date</th>
                   <th className="py-2.5 px-2.5 text-right">Expenditure</th>
-                  <th className="py-2.5 px-2.5 text-right">Students</th>
-                  <th className="py-2.5 px-2.5 text-right">Guests</th>
-                  <th className="py-2.5 px-2.5 text-right">Total Diners</th>
-                  <th className="py-2.5 px-2.5 text-right">Cost / Head</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e4e1d8] font-mono-fig">
@@ -371,12 +348,6 @@ export function MonthlyReportView() {
                     <td className="py-2 px-2.5 text-[#55605b]">{r.usage_date}</td>
                     <td className="py-2 px-2.5 text-right font-semibold text-[#111815]">
                       {formatCurrency(r.total_expenditure)}
-                    </td>
-                    <td className="py-2 px-2.5 text-right">{r.student_count ?? '—'}</td>
-                    <td className="py-2 px-2.5 text-right">{r.guest_count ?? '—'}</td>
-                    <td className="py-2 px-2.5 text-right font-medium">{r.total_people ?? '—'}</td>
-                    <td className="py-2 px-2.5 text-right font-bold text-[#163e2c]">
-                      {r.cost_per_head != null ? formatCurrency(r.cost_per_head) : '—'}
                     </td>
                   </tr>
                 ))}

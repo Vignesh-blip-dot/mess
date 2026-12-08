@@ -8,7 +8,6 @@ import {
   Sliders,
   Plus,
   CalendarDays,
-  Users,
   FileText,
   ShieldCheck,
   UserCheck,
@@ -45,7 +44,6 @@ const ALL_NAV_ITEMS: NavItemDef[] = [
   { id: 'log-usage', label: 'Log Meal Usage', icon: MinusCircle, roles: ['admin', 'coordinator'], needs: 'stock' },
   { id: 'adjustment', label: 'Stock Adjustment', icon: Sliders, roles: ['admin', 'coordinator'], needs: 'stock' },
   { id: 'daily-usage', label: 'Daily Stock Usage', icon: CalendarDays, roles: ['admin', 'incharge', 'coordinator'] },
-  { id: 'headcount', label: 'Daily Headcount', icon: Users, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'report', label: 'Monthly Report', icon: FileText, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'stock-handover', label: 'Stock Handover', icon: ArrowLeftRight, roles: ['admin', 'incharge', 'coordinator'] },
   { id: 'audit-log', label: 'Audit Log', icon: ShieldCheck, roles: ['admin', 'incharge', 'coordinator'] },
@@ -367,17 +365,17 @@ export function Navigation() {
           </button>
         )}
 
-        {/* 4. Headcount */}
+        {/* 4. Daily Usage */}
         <button
           id="mobile-nav-usage"
-          onClick={() => navigateTo('headcount')}
+          onClick={() => navigateTo('daily-usage')}
           className={`flex flex-col items-center justify-center py-1.5 px-3 min-w-[56px] min-h-[48px] rounded-lg transition-colors relative touch-manipulation cursor-pointer ${
-            currentPage === 'headcount' ? 'text-[#193d2c]' : 'text-[#59635e]'
+            currentPage === 'daily-usage' ? 'text-[#193d2c]' : 'text-[#59635e]'
           }`}
         >
-          <Users size={20} strokeWidth={currentPage === 'headcount' ? 2.3 : 1.8} />
-          <span className="text-[10px] mt-1 font-medium leading-none">Headcount</span>
-          {currentPage === 'headcount' && (
+          <CalendarDays size={20} strokeWidth={currentPage === 'daily-usage' ? 2.3 : 1.8} />
+          <span className="text-[10px] mt-1 font-medium leading-none">Usage</span>
+          {currentPage === 'daily-usage' && (
             <motion.div
               layoutId="mobile-nav-indicator"
               className="absolute -top-1 w-6 h-0.5 bg-[#193d2c] rounded-full"

@@ -3,7 +3,6 @@ import { motion } from 'motion/react';
 import {
   Calendar,
   IndianRupee,
-  Users,
   AlertTriangle,
   ArrowRight,
   TrendingDown,
@@ -86,7 +85,7 @@ export function DashboardView() {
             Dashboard
           </h2>
           <p className="text-sm text-[#55605b] mt-1 max-w-xl">
-            Live stock valuation, daily student expenditure, and the active audit trail across the register.
+            Live stock valuation, daily mess expenditure, and the active audit trail across the register.
           </p>
         </div>
 
@@ -130,13 +129,13 @@ export function DashboardView() {
         </div>
       )}
 
-      {/* Daily Expenditure & Headcount Summary */}
+      {/* Daily Expenditure Summary */}
       <div className="bg-white border border-[#e4e1d8] rounded-xl p-5 shadow-[0_1px_4px_rgba(17,24,21,0.04)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-[#ece9e1]">
           <div className="flex items-center gap-2">
             <Calendar size={18} className="text-[#163e2c]" />
             <h3 className="font-serif text-base font-bold text-[#111815]">
-              Daily Expenditure &amp; Cost Per Head
+              Daily Expenditure
             </h3>
           </div>
 
@@ -172,67 +171,35 @@ export function DashboardView() {
           </div>
         </div>
 
-        {/* 5 Headcount & Cost metrics */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <div className="bg-[#fafaf8] border border-[#e6e3da] rounded-lg p-3.5">
-            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
+        {/* Daily Expenditure Metrics */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-[#e7f1ec] border border-[#b9d6c6] rounded-lg p-3.5">
+            <span className="text-[11px] text-[#163e2c] block font-bold mb-1 uppercase tracking-wide">
               Total Expenditure
             </span>
-            <span className="font-mono-fig text-xl font-bold text-[#111815] block">
+            <span className="font-mono-fig text-xl font-bold text-[#163e2c] block">
               {formatCurrency(daySummary.total_expenditure)}
             </span>
           </div>
 
           <div className="bg-[#fafaf8] border border-[#e6e3da] rounded-lg p-3.5">
             <span className="text-[11px] text-[#55605b] block font-medium mb-1">
-              Students Ate
+              Usage Entries Logged
             </span>
             <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
-              {daySummary.student_count ?? '—'}
+              {dayUsage.count}
             </span>
           </div>
 
           <div className="bg-[#fafaf8] border border-[#e6e3da] rounded-lg p-3.5">
             <span className="text-[11px] text-[#55605b] block font-medium mb-1">
-              Guests Ate
+              Selected Date
             </span>
             <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
-              {daySummary.guest_count ?? '—'}
-            </span>
-          </div>
-
-          <div className="bg-[#fafaf8] border border-[#e6e3da] rounded-lg p-3.5">
-            <span className="text-[11px] text-[#55605b] block font-medium mb-1">
-              Total People
-            </span>
-            <span className="font-mono-fig text-xl font-semibold text-[#111815] block">
-              {daySummary.total_people ?? '—'}
-            </span>
-          </div>
-
-          <div className="bg-[#e7f1ec] border border-[#b9d6c6] rounded-lg p-3.5 col-span-2 sm:col-span-1">
-            <span className="text-[11px] text-[#163e2c] block font-bold mb-1 uppercase tracking-wide">
-              Cost Per Head
-            </span>
-            <span className="font-mono-fig text-xl font-bold text-[#163e2c] block">
-              {daySummary.cost_per_head != null ? formatCurrency(daySummary.cost_per_head) : '—'}
+              {selectedDate}
             </span>
           </div>
         </div>
-
-        {daySummary.total_people == null && (
-          <div className="mt-3.5 flex items-center justify-between text-xs text-[#55605b] bg-[#fafaf8] px-3.5 py-2.5 rounded-lg border border-[#e6e3da]">
-            <span>
-              No headcount entered for {selectedDate} yet. Cost per head calculates once attendance is recorded.
-            </span>
-            <button
-              onClick={() => navigateTo('headcount')}
-              className="text-[#163e2c] font-bold hover:underline shrink-0 ml-2 cursor-pointer"
-            >
-              Enter Headcount &rarr;
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Three Stock Metric Cards */}

@@ -703,20 +703,17 @@ try {
   await page.getByText('Stock adjusted: Ragi Flour is now 103.5 kg', { exact: true }).waitFor();
   assert.equal(ragi.current_stock, 103.5);
 
-  // 7. Daily Headcount
-  await page.locator('#nav-btn-headcount').click();
-  await page.getByRole('heading', { name: 'Daily Headcount', exact: true, level: 2 }).waitFor();
-  await page.locator('#hc-student-input').fill('120');
-  await page.getByRole('button', { name: 'Save Student Count', exact: true }).click();
-  await page.getByText('Student headcount saved.', { exact: true }).waitFor();
-  await page.locator('#hc-guest-input').fill('5');
-  await page.getByRole('button', { name: 'Save Guest Count', exact: true }).click();
-  await page.getByText('Guest headcount saved.', { exact: true }).waitFor();
-  assert(await page.getByText('125').first().isVisible());
+  // 7. Confirm headcount option is removed from navigation and dashboard
+  assert.equal(await page.locator('#nav-btn-headcount').count(), 0);
+  await page.locator('#nav-btn-dashboard').click();
+  await page.getByRole('heading', { name: 'Dashboard', exact: true, level: 2 }).waitFor();
+  assert.equal(await page.getByText(/Enter Headcount|Students Ate|Guests Ate|Cost Per Head/i).count(), 0);
 
   // 8. Monthly Report: all sheet views + finalization
   await page.locator('#nav-btn-report').click();
   await page.getByRole('heading', { name: 'Monthly Report', exact: true, level: 2 }).waitFor();
+  assert.equal(await page.getByText(/Person-Days|Avg Cost Per Head|Cost \/ Head/i).count(), 0);
+  assert(await page.getByText(/Daily Expenditure Breakdown/i).first().isVisible());
   for (const opt of ['opening', 'purchased', 'used', 'adjusted', 'closing']) {
     await page.getByLabel('Quantity sheet', { exact: true }).selectOption(opt);
   }
@@ -969,13 +966,16 @@ try {
   await page.locator('#admin-create-account-submit').click();
   await page.getByText('Account successfully created for New Duty Coord (coordinator).', { exact: true }).waitFor();
 
-  // 11. Mobile Quick Action Modal
+  // 11. Mobile Quick Action Modal & Bottom Bar (Daily Usage, no Headcount)
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#mobile-quick-action-fab').click();
   assert.equal(await page.getByRole('button', { name: /Stock Adjustment/i }).count(), 1);
   assert.equal(await page.getByText('Adjustment Requests').count(), 0);
+  assert.equal(await page.getByText('Daily Headcount').count(), 0);
   await page.getByRole('button', { name: /Stock Adjustment/i }).click();
   await page.getByRole('heading', { name: 'Stock Adjustment Workbench', exact: true, level: 2 }).waitFor();
+  await page.locator('#mobile-nav-usage').click();
+  await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   // 12. Role Isolation Tests: Incharge (read-only), Off-duty Coordinator, On-Duty Coordinator

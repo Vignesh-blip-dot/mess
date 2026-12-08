@@ -336,7 +336,7 @@ export function CreateAccountView() {
                   Hostel Incharge
                 </span>
                 <p className="text-[#55605b] leading-relaxed">
-                  Supervisory read-only inspection access to all stock balances, transaction journals, daily headcount, and monthly expenditure reports.
+                  Supervisory read-only inspection access to all stock balances, transaction journals, and monthly expenditure reports.
                 </p>
               </div>
 

@@ -132,8 +132,6 @@ interface AppContextType {
   }) => Promise<boolean>;
   toggleIngredientActive: (ingredientId: string) => Promise<boolean>;
   toggleIngredientTracksUsage: (ingredientId: string) => Promise<boolean>;
-  setStudentHeadcount: (date: string, count: number | null) => Promise<boolean>;
-  setGuestHeadcount: (date: string, count: number | null) => Promise<boolean>;
   finalizeMonth: (monthStart: string) => Promise<boolean>;
   createCoordinator: (data: { name: string; email: string; pass: string }) => Promise<boolean>;
   deleteCoordinator: (id: string) => Promise<boolean>;
@@ -323,41 +321,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (e) {
       console.warn('Audit log write error:', e);
-    }
-  };
-
-  // Helper for resilient daily summary and headcount upserts
-  const safeUpsertDailySummary = async (payload: any) => {
-    const client = getSupabase();
-    const date = payload.usage_date || payload.attendance_date;
-    try {
-      // 1. If headcount is specified, persist to daily_headcount table
-      if (payload.student_count !== undefined || payload.guest_count !== undefined) {
-        const headcountData: any = {
-          attendance_date: date,
-          updated_at: new Date().toISOString(),
-        };
-        if (payload.student_count !== undefined) headcountData.student_count = payload.student_count;
-        if (payload.guest_count !== undefined) headcountData.guest_count = payload.guest_count;
-
-        const { error: hcErr } = await client
-          .from('daily_headcount')
-          .upsert(headcountData, { onConflict: 'attendance_date' });
-        if (!hcErr) return;
-      }
-
-      // 2. Try daily_summaries table
-      const { error: dsErr } = await client
-        .from('daily_summaries')
-        .upsert(payload, { onConflict: 'usage_date' });
-      if (!dsErr) return;
-
-      // 3. Fallback attempt on daily_expenditure_summary view
-      await client
-        .from('daily_expenditure_summary')
-        .upsert(payload, { onConflict: 'usage_date' });
-    } catch (e) {
-      console.warn('Daily summary upsert error:', e);
     }
   };
 
@@ -853,9 +816,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         debouncedRefresh();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_sheet_remarks' }, () => {
-        debouncedRefresh();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_headcount' }, () => {
         debouncedRefresh();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'audit_logs' }, () => {
@@ -1692,116 +1652,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return true;
   };
 
-  // 6. Set Student Headcount
-  const setStudentHeadcount = async (date: string, count: number | null) => {
-    const existing = dailySummaries[date] || {
-      usage_date: date,
-      total_expenditure: 0,
-      student_count: null,
-      guest_count: null,
-      total_people: null,
-      cost_per_head: null,
-    };
-
-    const students = count;
-    const guests = existing.guest_count;
-    const totalPeople =
-      students != null || guests != null ? (students || 0) + (guests || 0) : null;
-    const costPerHead =
-      totalPeople && totalPeople > 0 && existing.total_expenditure > 0
-        ? Math.round((existing.total_expenditure / totalPeople) * 100) / 100
-        : null;
-
-    setDailySummaries((prev) => ({
-      ...prev,
-      [date]: {
-        ...existing,
-        student_count: students,
-        total_people: totalPeople,
-        cost_per_head: costPerHead,
-      },
-    }));
-
-    try {
-      await safeUpsertDailySummary({
-        usage_date: date,
-        total_expenditure: existing.total_expenditure,
-        student_count: students,
-        guest_count: guests,
-        total_people: totalPeople,
-        cost_per_head: costPerHead,
-      });
-
-      await safeInsertAuditLog({
-        user_id: isValidUuid(profile?.id) ? profile.id : null,
-        user_name: profile?.name || 'Incharge',
-        action: 'SET_STUDENT_HEADCOUNT',
-        entity_name: 'daily_expenditure_summary',
-        reason: `Student count for ${date} set to ${count ?? 'blank'}`,
-      });
-    } catch (err) {
-      console.warn('Headcount database update error:', err);
-    }
-
-    showToast('Student headcount saved.');
-    return true;
-  };
-
-  // 7. Set Guest Headcount
-  const setGuestHeadcount = async (date: string, count: number | null) => {
-    const existing = dailySummaries[date] || {
-      usage_date: date,
-      total_expenditure: 0,
-      student_count: null,
-      guest_count: null,
-      total_people: null,
-      cost_per_head: null,
-    };
-
-    const students = existing.student_count;
-    const guests = count;
-    const totalPeople =
-      students != null || guests != null ? (students || 0) + (guests || 0) : null;
-    const costPerHead =
-      totalPeople && totalPeople > 0 && existing.total_expenditure > 0
-        ? Math.round((existing.total_expenditure / totalPeople) * 100) / 100
-        : null;
-
-    setDailySummaries((prev) => ({
-      ...prev,
-      [date]: {
-        ...existing,
-        guest_count: guests,
-        total_people: totalPeople,
-        cost_per_head: costPerHead,
-      },
-    }));
-
-    try {
-      await safeUpsertDailySummary({
-        usage_date: date,
-        total_expenditure: existing.total_expenditure,
-        student_count: students,
-        guest_count: guests,
-        total_people: totalPeople,
-        cost_per_head: costPerHead,
-      });
-
-      await safeInsertAuditLog({
-        user_id: isValidUuid(profile?.id) ? profile.id : null,
-        user_name: profile?.name || 'Coordinator',
-        action: 'SET_GUEST_HEADCOUNT',
-        entity_name: 'daily_expenditure_summary',
-        reason: `Guest count for ${date} set to ${count ?? 'blank'}`,
-      });
-    } catch (err) {
-      console.warn('Guest headcount database update error:', err);
-    }
-
-    showToast('Guest headcount saved.');
-    return true;
-  };
-
   // 8. Finalize Month
   const finalizeMonth = async (monthStart: string) => {
     try {
@@ -2023,8 +1873,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addIngredient,
         toggleIngredientActive,
         toggleIngredientTracksUsage,
-        setStudentHeadcount,
-        setGuestHeadcount,
         finalizeMonth,
         createCoordinator,
         deleteCoordinator,
