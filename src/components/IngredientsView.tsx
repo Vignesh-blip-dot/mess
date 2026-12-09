@@ -11,15 +11,14 @@ import type { Ingredient, UnitConversion } from '../types';
 export function IngredientsView() {
   const {
     ingredients: allIngredients,
-    hasFullEditAccess,
-    hasStockEditAccess,
+    profile,
     toggleIngredientActive,
     updateIngredientConversions,
     addIngredient,
     navigateTo,
   } = useApp();
   const ingredients = trackedSheetIngredients(allIngredients);
-  const canManage = hasFullEditAccess || hasStockEditAccess;
+  const canManage = profile?.role === 'admin' && profile.active !== false;
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Ingredient | null>(null);
   const [conversions, setConversions] = useState<UnitConversion[]>([]);

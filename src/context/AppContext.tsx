@@ -204,10 +204,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return saved ? JSON.parse(saved) : null;
   });
 
-  const [accessLevel, setAccessLevel] = useState<CoordinatorAccessLevel>(() => {
-    const saved = sessionStorage.getItem('mess_access_level');
-    return (saved as CoordinatorAccessLevel) || 'none';
-  });
+  const [accessLevel, setAccessLevel] = useState<CoordinatorAccessLevel>('none');
 
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
 
@@ -333,50 +330,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Compute access privileges based on role and tenure
-  const calculateAccessLevel = useCallback(
-    async (
-      userId: string,
-      role: string,
-      assignmentsList: CoordinatorAssignment[]
-    ): Promise<CoordinatorAccessLevel> => {
-      if (role === 'admin') return 'edit';
-      if (role === 'incharge') return 'view';
-      if (role === 'coordinator') {
-        if (isValidUuid(userId)) {
-          try {
-            const client = getSupabase();
-            const { data, error } = await client.rpc('coordinator_access_level', {
-              p_user_id: userId,
-            });
-            if (!error && data) {
-              return data as CoordinatorAccessLevel;
-            }
-          } catch {
-            // RPC not deployed or failed; fall back to local date calculations
-          }
-        }
+  // A duty assignment alone never grants editor access. Supabase is authoritative.
+  const calculateAccessLevel = useCallback(async (userId: string, role: string): Promise<CoordinatorAccessLevel> => {
+    if (role === 'admin') return 'edit';
+    if (role === 'incharge') return 'view';
+    if (role !== 'coordinator') return 'n/a';
+    if (!isValidUuid(userId)) return 'view';
+    try {
+      const { data, error } = await getSupabase().rpc('coordinator_access_level', {p_user_id: userId});
+      if (!error && (data === 'edit' || data === 'none' || data === 'view')) return data;
+    } catch {
+      // Authorization errors or missing network never enable editing.
+    }
+    return 'view';
+  }, []);
 
-        const today = localDate();
-        const activeDuty = assignmentsList.find(
-          (a) => a.user_id === userId && a.duty_start_date <= today && a.duty_end_date >= today
-        );
-        if (activeDuty) return 'edit';
+  const editorPollId = useRef(0);
+  const refreshCoordinatorAccess = useCallback(async () => {
+    if (profile?.role !== 'coordinator' || profile.active === false) return;
+    const generation = ++editorPollId.current;
+    const level = await calculateAccessLevel(profile.id, profile.role);
+    if (generation === editorPollId.current) setAccessLevel(level);
+  }, [calculateAccessLevel, profile?.id, profile?.role, profile?.active]);
 
-        const graceDuty = assignmentsList.find((a) => {
-          if (a.user_id !== userId) return false;
-          const end = new Date(`${a.duty_end_date}T00:00:00Z`);
-          const graceEnd = new Date(end.getTime() + 15 * 86400000).toISOString().slice(0, 10);
-          return a.duty_end_date < today && today <= graceEnd;
-        });
-        if (graceDuty) return 'grace';
-
-        return 'view';
-      }
-      return 'n/a';
-    },
-    []
-  );
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible') void refreshCoordinatorAccess(); };
+    check();
+    const timer = window.setInterval(check, 30_000);
+    window.addEventListener('focus', check);
+    window.addEventListener('online', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      ++editorPollId.current;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('online', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [refreshCoordinatorAccess]);
 
   // =========================================================================
   // CORE SUPABASE DATA FETCHING
@@ -746,6 +737,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // A newly designated editor may already have the register open on an older stock snapshot.
+  const previousEditorAccess = useRef<CoordinatorAccessLevel>('none');
+  useEffect(() => {
+    const becameEditor = accessLevel === 'edit' && previousEditorAccess.current !== 'edit';
+    previousEditorAccess.current = accessLevel;
+    if (becameEditor && profile?.role === 'coordinator') void refreshDataFromSupabase();
+  }, [accessLevel, profile?.role, refreshDataFromSupabase]);
+
   // Initial mount load and Supabase Auth session listener
   useEffect(() => {
     async function initialize() {
@@ -766,7 +765,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
           if (p) {
             setProfile(p);
-            const level = await calculateAccessLevel(p.id, p.role, assignments);
+            const level = await calculateAccessLevel(p.id, p.role);
             setAccessLevel(level);
           } else {
             const fallbackProfile: UserProfile = {
@@ -822,7 +821,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (p) {
           setProfile(p);
-          const level = await calculateAccessLevel(p.id, p.role, assignments);
+          const level = await calculateAccessLevel(p.id, p.role);
           setAccessLevel(level);
         }
       }
@@ -868,7 +867,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const hasStockEditAccess = Boolean(
     profile?.role === 'admin' ||
-      (profile?.role === 'coordinator' && (accessLevel === 'edit' || accessLevel === 'grace'))
+      (profile?.role === 'coordinator' && accessLevel === 'edit')
   );
 
   const hasFullEditAccess = Boolean(
@@ -879,8 +878,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!profile) return 'Not signed in';
     if (profile.role === 'admin') return 'Admin';
     if (profile.role === 'incharge') return 'Hostel Incharge';
-    if (accessLevel === 'edit') return 'Coordinator (edit access)';
-    if (accessLevel === 'grace') return 'Coordinator (grace period — finalizing last month)';
+    if (accessLevel === 'edit') return 'Coordinator (designated editor)';
     if (accessLevel === 'view') return 'Coordinator (view only)';
     return 'Coordinator (no active access)';
   })();
@@ -978,7 +976,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       setProfile(activeProfile);
       sessionStorage.setItem('mess_profile', JSON.stringify(activeProfile));
-      const level = await calculateAccessLevel(activeProfile.id, activeProfile.role, assignments);
+      const level = await calculateAccessLevel(activeProfile.id, activeProfile.role);
       setAccessLevel(level);
       sessionStorage.setItem('mess_access_level', level);
 
@@ -1022,7 +1020,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
               setProfile(activeProfile);
               sessionStorage.setItem('mess_profile', JSON.stringify(activeProfile));
-              const level = await calculateAccessLevel(activeProfile.id, activeProfile.role, assignments);
+              const level = await calculateAccessLevel(activeProfile.id, activeProfile.role);
               setAccessLevel(level);
               sessionStorage.setItem('mess_access_level', level);
 
@@ -1095,7 +1093,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       setProfile(newProfile);
       sessionStorage.setItem('mess_profile', JSON.stringify(newProfile));
-      const level = await calculateAccessLevel(newProfile.id, newProfile.role, assignments);
+      const level = await calculateAccessLevel(newProfile.id, newProfile.role);
       setAccessLevel(level);
       sessionStorage.setItem('mess_access_level', level);
 
@@ -1264,7 +1262,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (customAccess) {
         setAccessLevel(customAccess);
       } else {
-        const computed = await calculateAccessLevel(found.id, found.role, assignments);
+        const computed = await calculateAccessLevel(found.id, found.role);
         setAccessLevel(computed);
       }
     } else {
@@ -1306,6 +1304,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return true;
     } catch (error: any) {
       showToast(error.message || 'The save could not be confirmed. Retry this unchanged sheet.',true);
+      void refreshCoordinatorAccess();
       return false;
     }
   };
@@ -1313,7 +1312,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const logUsageBatch: AppContextType['logUsageBatch'] = data => recordStockBatch({ ...data, kind:'usage' });
 
   const updateIngredientConversions = async (ingredientId: string, conversions: UnitConversion[]) => {
-    if (!hasStockEditAccess && !hasFullEditAccess) return false;
+    if (profile?.role !== 'admin' || profile.active === false) return false;
     if (conversions.some(c => !c.unit_name.trim() || !Number.isFinite(c.multiplier) || c.multiplier <= 0)) { showToast('Enter valid packaging names and multipliers.',true); return false; }
     try {
       const { data, error } = await getSupabase().from('ingredients').update({ conversions }).eq('id',ingredientId).select('id').single();
@@ -1570,7 +1569,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tracks_usage: boolean;
     conversions?: UnitConversion[];
   }) => {
-    if (!hasStockEditAccess && !hasFullEditAccess) return false;
+    if (profile?.role !== 'admin' || profile.active === false) return false;
     if (!name.trim() || !name_telugu?.trim() || !unit.trim()) { showToast('Enter both ingredient names and its unit.',true); return false; }
     if(!isTrackedSheetIngredient({name,name_telugu})) {showToast('This ingredient is not tracked on the daily sheet.',true);return false;}
     let newId = '';
@@ -1584,8 +1583,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         unit: unit.trim(),
         tracks_usage,
         active: true,
-        current_stock: 0,
-        current_price: 0,
         conversions: conversions || [],
       };
       if (isValidUuid(profile?.id)) {
@@ -1637,7 +1634,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const ing = ingredients.find((i) => i.ingredient_id === ingredientId);
     if (!ing) return false;
 
-    if (!hasStockEditAccess && !hasFullEditAccess) return false;
+    if (profile?.role !== 'admin' || profile.active === false) return false;
     const nextActive = !ing.active;
     try {
       const { data, error } = await getSupabase().from('ingredients').update({ active:nextActive }).eq('id',ingredientId).select('id').single();
@@ -1771,71 +1768,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // 11. Assign Duty
   const assignDuty = async (userId: string, start: string, end: string) => {
-    const coord = allProfiles.find((p) => p.id === userId);
-    let newAsgnId = `asgn-${Date.now()}`;
-
+    if (profile?.role !== 'admin' || profile.active === false) return false;
     try {
-      let asgnPayload: any = {
-        user_id: userId,
-        duty_start_date: start,
-        duty_end_date: end,
-      };
-      if (isValidUuid(profile?.id)) {
-        asgnPayload.created_by = profile.id;
-      }
-
-      let { data: dbAsgn, error: asgnErr } = await supabase
-        .from('coordinator_assignments')
-        .insert(asgnPayload)
-        .select()
-        .single();
-
-      if (asgnErr && (asgnErr.message?.includes('duty_start_date') || asgnErr.details?.includes('duty_start_date') || asgnErr.code === 'PGRST204')) {
-        console.warn('[Supabase] Retrying assignment insert using start_date/end_date columns...');
-        asgnPayload = {
-          user_id: userId,
-          start_date: start,
-          end_date: end,
-        };
-        if (isValidUuid(profile?.id)) {
-          asgnPayload.created_by = profile.id;
-        }
-        
-        const retry = await supabase.from('coordinator_assignments').insert(asgnPayload).select().single();
-        dbAsgn = retry.data;
-        asgnErr = retry.error;
-      }
-
-      if (!asgnErr && dbAsgn) {
-        newAsgnId = String(dbAsgn.id);
-      } else if (asgnErr) {
-        console.error('Failed to insert assignment to Supabase:', asgnErr);
-        showToast('Database error: failed to save assignment', true);
-        // Do not return true if we truly care about persistence, but we'll allow local fallback for now
-      }
-
-      await safeInsertAuditLog({
-        user_id: isValidUuid(profile?.id) ? profile.id : null,
-        user_name: profile?.name || 'Admin',
-        action: 'ASSIGN_DUTY',
-        entity_name: 'coordinator_assignments',
-        reason: `Assigned duty tenure for ${coord?.name || userId} from ${start} to ${end}`,
-      });
-    } catch (err) {
-      console.warn('Assign duty DB error:', err);
+      const { data, error } = await getSupabase().from('coordinator_assignments').insert({
+        user_id: userId, duty_start_date: start, duty_end_date: end, created_by: profile.id,
+      }).select().single();
+      // The database commits the assignment and its audit entry together.
+      if (error || !data?.id) throw error || new Error('No saved assignment was returned.');
+      setAssignments((prev) => [data as CoordinatorAssignment, ...prev.filter((r) => r.id !== data.id)]);
+      showToast('Duty assignment saved.');
+      return true;
+    } catch (error) {
+      const message = typeof error === 'object' && error !== null && 'message' in error
+        ? String(error.message) : 'Database write failed.';
+      showToast('Could not save the duty assignment: ' + message, true);
+      return false;
     }
-
-    const newAsgn: CoordinatorAssignment = {
-      id: newAsgnId,
-      user_id: userId,
-      duty_start_date: start,
-      duty_end_date: end,
-      created_by: profile?.id,
-    };
-
-    setAssignments((prev) => [newAsgn, ...prev]);
-    showToast(`Duty assignment saved for ${coord?.name || 'coordinator'}.`);
-    return true;
   };
 
   return (

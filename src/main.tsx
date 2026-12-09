@@ -1,8 +1,25 @@
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/inter/700.css';
+import '@fontsource/plus-jakarta-sans/600.css';
+import '@fontsource/plus-jakarta-sans/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/600.css';
+import '@fontsource/jetbrains-mono/700.css';
+import '@fontsource/noto-sans-telugu/400.css';
+import '@fontsource/noto-sans-telugu/600.css';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import App from './App.tsx';
+import './index.css';
+import { initInstallPromptCapture } from './lib/pwa';
+
+initInstallPromptCapture();
+
 createRoot(document.getElementById('root')!).render(
-  <main style={{maxWidth:560,margin:'16vh auto',padding:24,fontFamily:'system-ui',color:'#163e2c'}}>
-    <h1>Mess Register is briefly offline</h1>
-    <p>We’re updating account permissions. Please come back in a few minutes.</p>
-    <button type="button" onClick={() => window.location.reload()}>Check again</button>
-  </main>
+  <StrictMode>
+    <App />
+  </StrictMode>,
 );

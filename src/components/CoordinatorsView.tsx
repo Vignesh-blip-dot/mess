@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Calendar, Trash2, Shield, ArrowRight, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { DesignatedEditorPanel } from './DesignatedEditorPanel';
 import { localDate } from '../lib/dailySheet';
 
 export function CoordinatorsView() {
@@ -143,6 +144,8 @@ export function CoordinatorsView() {
           </button>
         </div>
       </div>
+
+      <DesignatedEditorPanel revision={assignments.length + activeCoordinators.length} />
 
       {/* Active Coordinators Table */}
       <div className="bg-white border border-[#e4e1d8] rounded-xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
