@@ -702,5 +702,67 @@ describe('historical pricing resolution and plain-text remarks', () => {
     expect(untimedEditEval.timingPrompts[0]?.isExistingUntimed).toBe(true);
     expect(untimedEditEval.errors).toEqual({});
     expect(untimedEditEval.totalCost).toBe(225);
+
+    // Same-day no-rate-change purchase with untimed usage subtracts that usage from next day's preStock (10+10-3=17)
+    const nov22SameRateP: StockTransaction = {
+      id: 'p-nov22',
+      ingredient_id: rice.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 10,
+      total_cost: 500,
+      usage_date: '2026-11-22',
+      created_at: '2026-11-22T09:00:00Z',
+      created_by: 'u1',
+    };
+    const nov22UntimedU: StockTransaction = {
+      id: 'u-nov22',
+      ingredient_id: rice.ingredient_id,
+      txn_type: 'usage',
+      quantity: -3,
+      unit_price: 50,
+      total_cost: 150,
+      usage_date: '2026-11-22',
+      purchase_timing: null,
+      created_at: '2026-11-22T18:00:00Z',
+      created_by: 'u1',
+    };
+    const nov23RateChangeP: StockTransaction = {
+      id: 'p-nov23',
+      ingredient_id: rice.ingredient_id,
+      txn_type: 'purchase',
+      quantity: 10,
+      total_cost: 1000,
+      usage_date: '2026-11-23',
+      created_at: '2026-11-23T09:00:00Z',
+      created_by: 'u1',
+    };
+    // 10 + 10 - 3 = 17 preStock at ₹50 => after Nov 23 (10 @ ₹1,000): (17*50 + 1000)/27 = ₹68.52
+    expect(
+      resolveHistoricalUsageRate(
+        { ...rice, current_stock: 27 },
+        '2026-11-23',
+        [
+          { ...pBeforeDay, usage_date: '2026-11-21' },
+          nov22SameRateP,
+          nov22UntimedU,
+          nov23RateChangeP,
+        ],
+        'after_purchase',
+        1,
+      ),
+    ).toMatchObject({ status: 'ok', rate: 68.52 });
+
+    // DailyUsageView flags adding after_purchase when another meal on the same day already saved before_purchase
+    const conflictMealEval = evaluateDailyUsageEdit(
+      [{ ...riceToday, current_stock: 18 }],
+      { [riceToday.ingredient_id]: { major: '1', minor: '' } },
+      {},
+      [],
+      [pBeforeDay, beforeUsage, pSameDay],
+      '2026-11-21',
+      { [riceToday.ingredient_id]: 'after_purchase' },
+    );
+    expect(conflictMealEval.flaggedItems).toHaveLength(1);
+    expect(conflictMealEval.errors[riceToday.ingredient_id]).toMatch(/spans a rate change/i);
   });
 });

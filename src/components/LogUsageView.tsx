@@ -147,9 +147,9 @@ export function LogUsageView() {
       return false;
     setDrafts(result.drafts);
     setScannedIds(Object.keys(result.drafts));
+    setPurchaseTimings({});
     if (data.usageDate) {
       setDate(data.usageDate);
-      setPurchaseTimings({});
     }
     setMeal(data.mealType || '');
     showToast(

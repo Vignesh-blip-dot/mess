@@ -179,7 +179,9 @@ function isUncertainRpcError(error: any): boolean {
   const status = String(error.status || '');
   if (status.startsWith('5') || status === '0') return true;
   const msg = String(error.message || '');
-  return /timeout|timed out|network|fetch|connection|abort|gateway|502|503|504/i.test(msg);
+  return /timeout|timed out|network|fetch|connection|abort|gateway|unavailable|upstream|econnreset|socket|internal server error|\b50[0234]\b/i.test(
+    msg,
+  );
 }
 
 async function queryBatchReceipt<T>(
@@ -349,11 +351,7 @@ async function runIdempotentRpc<T>(
   }
 
   if (error) {
-    if (isUncertainRpcError(error)) {
-      writePending(key, { ...pending, needsReconcile: true }, storage);
-    } else {
-      clearPending(key, storage);
-    }
+    writePending(key, { ...pending, needsReconcile: isUncertainRpcError(error) }, storage);
     if (error.code === 'PGRST202' || error.code === '42883')
       throw new Error(
         'The database needs the daily-sheet update before entries can be saved. Contact your administrator.',

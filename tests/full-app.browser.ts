@@ -10,6 +10,7 @@ import {
   defaultSheetUnit,
   localDate,
   resolveHistoricalUsageRate,
+  resolveIngredientHistoricalPrice,
 } from '../src/lib/dailySheet';
 
 const origin = process.env.UI_BASE_URL || 'https://full-app.test';
@@ -481,19 +482,17 @@ await context.route('**/*', async (route) => {
         if (oldQty === newQty && !timingChanged) continue;
         const ing = ingredients.find((i) => i.id === ingId)!;
         const itemTiming = itemSpec?.purchase_timing || oldRows.find((r) => r.purchase_timing)?.purchase_timing || null;
-        let rate: number;
-        if (oldQty > 0 && !oldRows.some((r) => !r.purchase_timing && !itemTiming)) {
-          rate = Number(oldRows[0].unit_price ?? Number(oldRows[0].total_cost) / Math.abs(oldRows[0].quantity));
-        } else {
-          const oldIdSet = new Set(oldRows.map((r) => r.id));
-          const rateRes = resolveHistoricalUsageRate(
-            { ...ing, ingredient_id: ing.id, current_stock: round3(ing.current_stock + oldQty) } as any,
+        let rate = 0;
+        if (newQty > 0) {
+          const rateRes = resolveIngredientHistoricalPrice(
+            { ...ing, ingredient_id: ing.id } as any,
             payload.p_usage_date,
-            txns.filter((t) => !oldIdSet.has(t.id)).map((t) => ({ ...t, usage_date: t.usage_date || '' })),
+            oldRows.map((t) => ({ ...t, usage_date: t.usage_date || '' })),
+            txns.map((t) => ({ ...t, usage_date: t.usage_date || '' })),
             itemTiming as any,
             newQty,
           );
-          if (rateRes.status === 'flagged' || rateRes.status === 'needs_timing') {
+          if (rateRes.status === 'flagged' || rateRes.status === 'needs_timing' || rateRes.rate === null) {
             return json({ message: rateRes.reason, code: 'P0001' }, 400);
           }
           if (itemSpec?.expected_rate != null && Math.abs(rateRes.rate - itemSpec.expected_rate) > 0.01) {

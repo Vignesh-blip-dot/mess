@@ -48,6 +48,9 @@ describe('batch saves', () => {
     await expect(saveStockBatch({ rpc } as any, batch, 'migration-user')).rejects.toThrow(
       'Insufficient stock',
     );
+    rpc.mockResolvedValue({ data: receipt, error: null });
+    expect(await saveStockBatch({ rpc } as any, batch, 'migration-user')).toEqual(receipt);
+    expect(rpc.mock.calls[2][1].p_batch_id).toBe(rpc.mock.calls[1][1].p_batch_id);
   });
   it('rejects invalid quantities before sending a write', async () => {
     const rpc = vi.fn();

@@ -1128,6 +1128,32 @@ describe('daily-sheet SQL migration against live dynamic-stock schema', () => {
     await expect(
       liveSave([{ ingredient_id: sugar, quantity: 1, purchase_timing: 'after_purchase' }], 'usage', crypto.randomUUID(), '2026-11-26'),
     ).rejects.toThrow(/lacks confirmed Before\/After purchase timing/i);
+
+    // Server also blocks editing an untimed row on a rate-changing purchase day unless timing is explicitly confirmed
+    await expect(
+      liveQuery('select public.update_daily_usage($1,$2,$3::jsonb,null,null,$4) as result', [
+        crypto.randomUUID(),
+        '2026-11-26',
+        JSON.stringify([{ ingredient_id: sugar, quantity: 2 }]),
+        'Attempt unconfirmed untimed edit',
+      ]),
+    ).rejects.toThrow(/lacks confirmed Before\/After purchase timing/i);
+
+    // Prior no-rate-change purchase day with untimed usage subtracts that untimed usage cleanly before the next rate-changing purchase
+    // Sugar on 2026-11-25 had 17 + 10 (at ₹75) - 2 untimed = 25 kg @ ₹75; plus 10 @ ₹1,250 on 2026-11-26 => (25*75 + 1250)/35 = ₹89.29 (NOT 27 => ₹88.51)
+    await liveQuery("delete from stock_transactions where ingredient_id=$1 and usage_date='2026-11-26' and txn_type='usage'", [sugar]);
+    const nov27Rate = Number(
+      (
+        await liveQuery('select public.resolve_historical_usage_rate($1,$2::date,$3,$4,$5)::float as r', [
+          sugar,
+          '2026-11-27',
+          35,
+          89.29,
+          'Ghee',
+        ])
+      )[0].r,
+    );
+    expect(nov27Rate).toBe(89.29);
   });
 
   it('applies stock_handovers_migration.sql idempotently and enforces strict read-only permissions for coordinators and incharges', async () => {

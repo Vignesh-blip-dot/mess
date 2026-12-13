@@ -805,7 +805,7 @@ export function resolveHistoricalUsageRate(
             };
           }
           const dayPostRate = round2((effectivePre * (simRate ?? 0) + pCost) / (effectivePre + pQty));
-          simStock = roundQuantity(effectivePre + pQty - uAfterQty + aQty);
+          simStock = roundQuantity(effectivePre + pQty - (uQty - uBeforeQty) + aQty);
           simRate = simStock > 0 ? dayPostRate : null;
         } else {
           if (uBeforeQty > 0.0005) {
@@ -1139,6 +1139,25 @@ export function resolveIngredientHistoricalPrice(
     const timingInput = typeof purchaseTiming === 'string' && purchaseTiming.trim() ? purchaseTiming.trim() : null;
 
     if (hasUntimed && timingInput) {
+      if (
+        timingInput === 'after_purchase' &&
+        allTransactions.some(
+          (t) =>
+            !ingEntries.some((e) => e.id === t.id) &&
+            t.ingredient_id === ingredient.ingredient_id &&
+            t.txn_type === 'usage' &&
+            resolveTransactionDate(t).date === date &&
+            t.purchase_timing === 'before_purchase',
+        )
+      ) {
+        return {
+          status: 'flagged',
+          rate: null,
+          oldQty,
+          oldCost,
+          reason: `Combined daily usage for ${ingredient.name} on ${date} spans a rate change (Before-purchase usage already saved today). Flagged for review.`,
+        };
+      }
       const strippedAll = allTransactions.filter(
         (t) => !ingEntries.some((e) => e.id === t.id),
       );
@@ -1201,6 +1220,24 @@ export function resolveIngredientHistoricalPrice(
           beforePurchaseAvailable: probe.beforePurchaseAvailable,
           sameDayPurchaseQty: probe.sameDayPurchaseQty,
           needsTimingConfirmationForExisting: true,
+        };
+      }
+      if (
+        probe.status === 'flagged' &&
+        strippedAll.some(
+          (t) =>
+            t.ingredient_id === ingredient.ingredient_id &&
+            t.txn_type === 'purchase' &&
+            t.quantity > 0 &&
+            resolveTransactionDate(t).date === date,
+        )
+      ) {
+        return {
+          status: 'flagged',
+          rate: null,
+          oldQty,
+          oldCost,
+          reason: probe.reason,
         };
       }
     }
@@ -1338,6 +1375,25 @@ export function resolveIngredientHistoricalPrice(
 
     const rate = explicitPrice !== null ? explicitPrice : sumCost / sumQty;
     return { status: 'ok', rate, oldQty, oldCost };
+  }
+
+  if (
+    purchaseTiming === 'after_purchase' &&
+    allTransactions.some(
+      (t) =>
+        t.ingredient_id === ingredient.ingredient_id &&
+        t.txn_type === 'usage' &&
+        resolveTransactionDate(t).date === date &&
+        t.purchase_timing === 'before_purchase',
+    )
+  ) {
+    return {
+      status: 'flagged',
+      rate: null,
+      oldQty: 0,
+      oldCost: 0,
+      reason: `Combined daily usage for ${ingredient.name} on ${date} spans a rate change (Before-purchase usage already saved today). Flagged for review.`,
+    };
   }
 
   const resolved = resolveHistoricalUsageRate(

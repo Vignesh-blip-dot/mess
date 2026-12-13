@@ -177,7 +177,7 @@ begin
               raise exception 'Before-purchase usage on % for % exceeded available pre-delivery stock. Flagged for review.', v_day.eff_date, v_name;
             end if;
             v_day_post_rate := round((v_effective_pre * coalesce(v_sim_rate, 0) + v_day.p_cost) / (v_effective_pre + v_day.p_qty), 2);
-            v_sim_stock := v_effective_pre + v_day.p_qty - v_day.u_after_qty + v_day.a_qty;
+            v_sim_stock := v_effective_pre + v_day.p_qty - (v_day.u_qty - v_day.u_before_qty) + v_day.a_qty;
             v_sim_rate := case when v_sim_stock > 0 then v_day_post_rate else null end;
           else
             if v_day.u_before_qty > 0.0005 then
@@ -327,7 +327,7 @@ begin
           raise exception 'Before-purchase usage on % for % exceeded available pre-delivery stock. Flagged for review.', v_day.eff_date, v_name;
         end if;
         v_day_post_rate := round((v_effective_pre * coalesce(v_sim_rate, 0) + v_day.p_cost) / (v_effective_pre + v_day.p_qty), 2);
-        v_sim_stock := v_effective_pre + v_day.p_qty - v_day.u_after_qty + v_day.a_qty;
+        v_sim_stock := v_effective_pre + v_day.p_qty - (v_day.u_qty - v_day.u_before_qty) + v_day.a_qty;
         v_sim_rate := case when v_sim_stock > 0 then v_day_post_rate else null end;
       else
         if v_day.u_before_qty > 0.0005 then
@@ -506,7 +506,6 @@ declare
   v_has_same_day_purchase boolean;
   v_has_later_purchase boolean;
   v_existing_before_qty numeric := 0;
-  v_existing_after_qty numeric := 0;
   v_txn public.stock_transactions%rowtype;
   v_txns jsonb := '[]'::jsonb;
   v_ingredients jsonb := '[]'::jsonb;
@@ -1000,6 +999,18 @@ begin
     v_new_price := v_ing.current_price;
 
     if v_item.new_qty > 0 and v_item.old_qty > 0 and not (v_has_untimed and v_item.req_timing is not null) then
+      if v_has_untimed and exists (
+        select 1 from public.stock_transactions
+        where ingredient_id = v_ing.id
+          and txn_type = 'purchase'
+          and quantity > 0
+          and coalesce(usage_date, (created_at at time zone 'Asia/Kolkata')::date) = p_usage_date
+      ) then
+        perform public.resolve_historical_usage_rate(
+          v_ing.id, p_usage_date, v_curr_stock, v_ing.current_price, v_ing.name, null, v_item.new_qty
+        );
+      end if;
+
       v_row_count := 0;
       v_sum_qty := 0;
       v_sum_cost := 0;
