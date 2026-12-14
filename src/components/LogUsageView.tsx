@@ -1,3 +1,5 @@
+import { DeliveryTiming } from './DeliveryTiming';
+import type { TimingChoices } from '../lib/dailySheet';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Save, RotateCcw, Printer } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -26,6 +28,7 @@ export function LogUsageView() {
     showToast,
   } = useApp();
   const ingredients = trackedSheetIngredients(allIngredients);
+  const [timings, setTimings] = useState<TimingChoices>({});
   const [date, setDate] = useState(localDate());
   const [meal, setMeal] = useState<MealType | ''>('');
   const [drafts, setDrafts] = useState<Record<string, QuantityDraft>>({});
@@ -38,7 +41,8 @@ export function LogUsageView() {
   const [search, setSearch] = useState('');
   const activeIngredients = useMemo(() => ingredients.filter((i) => i.active), [ingredients]);
   const errors: Record<string, string> = {};
-  const items: { ingredientId: string; quantity: number }[] = [];
+  const timingRequired: typeof ingredients = [];
+  const items: import('../lib/stockBatch').BatchItem[] = [];
   let cost = 0;
   const dateOk = isValidDate(date);
   for (const [id, draft] of Object.entries(drafts) as [string, QuantityDraft][]) {
@@ -59,14 +63,19 @@ export function LogUsageView() {
     }
     if (qty > ing.current_stock) errors[id] = `Available: ${ing.current_stock} ${ing.unit}`;
     if (dateOk) {
-      const rateRes = resolveHistoricalUsageRate(ing, date, transactions);
+      const preview = resolveHistoricalUsageRate(ing, date, transactions);
+      const needsTiming = preview.status === 'flagged' && preview.needsTiming;
+      if (needsTiming) timingRequired.push(ing);
+      const purchaseTiming = needsTiming ? timings[id] : undefined;
+      const rateRes = purchaseTiming ? resolveHistoricalUsageRate(ing,date,transactions,purchaseTiming) : preview;
       if (rateRes.status === 'flagged') {
         if (!errors[id]) errors[id] = rateRes.reason;
       } else {
+        items.push({ingredientId:id,quantity:qty,expectedRate:rateRes.rate,purchaseTiming});
         cost += Math.round(qty * rateRes.rate * 100) / 100;
       }
     }
-    items.push({ ingredientId: id, quantity: qty });
+
   }
   const existingCount = transactions.filter(
     (t) => t.txn_type === 'usage' && t.usage_date === date && (!meal || t.meal_type === meal),
@@ -95,7 +104,7 @@ export function LogUsageView() {
       !window.confirm('Replace the quantities currently entered in this sheet with the scan?')
     )
       return false;
-    setDrafts(result.drafts);
+    setTimings({}); setDrafts(result.drafts);
     setScannedIds(Object.keys(result.drafts));
     if (data.usageDate) setDate(data.usageDate);
     setMeal(data.mealType || '');
@@ -132,7 +141,7 @@ export function LogUsageView() {
     try {
       const success = await logUsageBatch({ items, usageDate: date, mealType: meal, remarks });
       if (success) {
-        setDrafts({});
+        setTimings({}); setDrafts({});
         setScannedIds([]);
         setRemarks('');
       }
@@ -165,7 +174,7 @@ export function LogUsageView() {
               max={localDate()}
               required
               disabled={submitting}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {setTimings({});setDate(e.target.value)}}
             />
           </label>
           <label>
@@ -173,7 +182,7 @@ export function LogUsageView() {
             <select
               value={meal}
               disabled={submitting}
-              onChange={(e) => setMeal(e.target.value as MealType | '')}
+              onChange={(e) => {setTimings({});setMeal(e.target.value as MealType | '')}}
             >
               <option value="">Whole day / not specified</option>
               <option value="breakfast">Breakfast</option>
@@ -209,6 +218,7 @@ export function LogUsageView() {
             This date already has {existingCount} usage entries. Saving adds to the daily total.
           </p>
         )}
+        <DeliveryTiming rows={timingRequired} values={timings} onChange={setTimings} disabled={!!submitting} />
         <IngredientSheet
           ingredients={ingredients}
           title="Daily Ingredient Usage"
@@ -235,7 +245,7 @@ export function LogUsageView() {
               disabled={submitting}
               onClick={() => {
                 if (window.confirm('Clear the quantities in this unsaved sheet?')) {
-                  setDrafts({});
+                  setTimings({}); setDrafts({});
                   setScannedIds([]);
                   setRemarks('');
                 }

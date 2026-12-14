@@ -280,6 +280,7 @@ describe('historical pricing resolution and plain-text remarks', () => {
     expect(preview.hasQuantityChanges).toBe(true);
     // Ragi drops ₹200 -> ₹120 (NOT ₹180) and unchanged Dal remains at its recorded ₹200 (NOT ₹300)
     expect(preview.totalCost).toBe(320);
+    expect(preview.changes).toEqual([{ingredientId: ragi.ingredient_id, quantity: 3, expectedQuantity: 5, expectedRate: 40}]);
 
     // Clearing grams on a 0.3 kg entry leaves major='0', minor='' and cleanly clears the item without error
     const clearedZeroPreview = evaluateDailyUsageEdit(
@@ -519,4 +520,20 @@ describe('historical pricing resolution and plain-text remarks', () => {
       resolveHistoricalUsageRate(cleanIng, '2026-11-19', [nov18Purchase, midnightPurchase]),
     ).toEqual({ status: 'ok', rate: 50 });
   });
+});
+
+it('prices usage on either side of delivery and carries the blended rate into later days', () => {
+  const rice = { ...ingredient('Rice', 'r'), current_stock: 15, current_price: 46.67 };
+  const delivery = '2026-11-25';
+  const purchase = (day: string, quantity: number, total_cost: number): StockTransaction => ({
+    id: day, ingredient_id: rice.ingredient_id, txn_type: 'purchase', quantity, total_cost,
+    usage_date: day, created_at: day + 'T10:00:00Z', created_by: 'u',
+  });
+  const ledger = [purchase('2026-11-01', 5, 200), purchase(delivery, 10, 500)];
+  expect(resolveHistoricalUsageRate(rice, delivery, ledger)).toMatchObject({needsTiming: true});
+  expect(resolveHistoricalUsageRate(rice, delivery, ledger, 'before_purchase').rate).toBe(40);
+  expect(resolveHistoricalUsageRate(rice, delivery, ledger, 'after_purchase').rate).toBe(46.67);
+  ledger.push({...purchase(delivery, -3, 120), id: 'early', txn_type: 'usage', purchase_timing: 'before_purchase'});
+  ledger.push(purchase('2026-11-29', 3, 180));
+  expect(resolveHistoricalUsageRate(rice, '2026-11-27', ledger).rate).toBe(48.33);
 });

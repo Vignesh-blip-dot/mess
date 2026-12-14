@@ -555,7 +555,11 @@ export interface HistoricalPriceResolution {
   reason?: string;
 }
 
+export type PurchaseTiming = 'before_purchase' | 'after_purchase';
+export type TimingChoices = Partial<Record<string, PurchaseTiming>>;
 export interface DailyUsageEditEvaluation {
+  changes: import('./stockBatch').BatchItem[];
+  timingRequired: Ingredient[];
   items: { ingredientId: string; quantity: number }[];
   hasQuantityChanges: boolean;
   totalCost: number;
@@ -578,7 +582,8 @@ export function resolveHistoricalUsageRate(
   ingredient: Ingredient,
   date: string,
   allTransactions: StockTransaction[],
-): { status: 'ok'; rate: number } | { status: 'flagged'; rate: null; reason: string } {
+  timing?: PurchaseTiming,
+): { status: 'ok'; rate: number } | { status: 'flagged'; rate: null; reason: string; needsTiming?: boolean } {
   const ingTxns = allTransactions.filter((t) => t.ingredient_id === ingredient.ingredient_id);
   const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -701,7 +706,7 @@ export function resolveHistoricalUsageRate(
     let pQty = 0;
     let pCost = 0;
     let uQty = 0;
-    let uCost = 0;
+    let before = 0;
     let uBadCost = false;
     let aQty = 0;
 
@@ -713,7 +718,7 @@ export function resolveHistoricalUsageRate(
         const absQ = Math.abs(r.qty);
         if (r.qty >= 0 || r.cost === null || r.cost < 0) uBadCost = true;
         uQty = roundQuantity(uQty + absQ);
-        uCost += r.cost ?? 0;
+        if (r.txn.purchase_timing === 'before_purchase') before = roundQuantity(before + absQ);
       } else if (r.txn.txn_type === 'adjustment') {
         aQty = roundQuantity(aQty + r.qty);
       }
@@ -748,15 +753,9 @@ export function resolveHistoricalUsageRate(
       }
       simStock = roundQuantity(simStock + pQty - uQty + aQty);
       if (simStock > 0) {
-        if (uQty > 0 || aQty !== 0) {
-          const val = Math.max(
-            preStock * (simRate ?? 0) + pCost - uCost + aQty * (simRate ?? 0),
-            0,
-          );
-          simRate = round2(val / simStock);
-        } else {
-          simRate = round2((preStock * (simRate ?? 0) + pCost) / (preStock + pQty));
-        }
+        const remaining = roundQuantity(preStock - before);
+        if (remaining < 0) return {status:'flagged', rate:null, reason:'Check pre-delivery stock on ' + d};
+        simRate = round2((remaining * (simRate ?? 0) + pCost) / (remaining + pQty));
       } else {
         simRate = null;
       }
@@ -800,10 +799,20 @@ export function resolveHistoricalUsageRate(
     return { status: 'ok', rate: postDayRate };
   }
 
-  if (simRate !== null && Math.abs(simRate - postDayRate) <= 0.01 && maxPRate - minPRate <= 0.01) {
+  if (simRate !== null && Math.abs(simRate - round2(dayPCost / dayPQty)) <= 0.01 && maxPRate - minPRate <= 0.01) {
     return { status: 'ok', rate: simRate };
   }
 
+  const day = byDate.get(date) ?? [];
+  if (targetPurchases.length === 1 && simRate !== null && !day.some(r => r.txn.txn_type === 'adjustment')) {
+    const usage = day.filter(r => r.txn.txn_type === 'usage');
+    const remaining = roundQuantity(preStock + usage.reduce((sum,r) => sum + (r.txn.purchase_timing === 'before_purchase' ? r.qty : 0), 0));
+    if (remaining < 0 || (timing === 'before_purchase' && usage.some(r=>r.txn.purchase_timing === 'after_purchase')))
+      return {status:'flagged',rate:null,reason:'Check existing before and after delivery usage.'};
+    if (timing === 'before_purchase') return {status:'ok',rate:simRate};
+    if (timing === 'after_purchase') return {status:'ok',rate:round2((remaining*simRate + dayPCost)/(remaining+dayPQty))};
+    return {status:'flagged',rate:null,needsTiming:true,reason:'Same-day purchase changed the rate. Choose before or after delivery.'};
+  }
   return {
     status: 'flagged',
     rate: null,
@@ -954,7 +963,10 @@ export function evaluateDailyUsageEdit(
   dateEntries: StockTransaction[],
   allTransactions: StockTransaction[],
   date: string,
+  timings: TimingChoices = {},
 ): DailyUsageEditEvaluation {
+  const changes: DailyUsageEditEvaluation['changes'] = [];
+  const timingRequired: Ingredient[] = [];
   const items: { ingredientId: string; quantity: number }[] = [];
   const errors: Record<string, string> = {};
   const flaggedItems: { ingredientId: string; name: string; reason: string }[] = [];
@@ -1000,25 +1012,35 @@ export function evaluateDailyUsageEdit(
       continue;
     }
 
+    const change = {ingredientId: ing.ingredient_id, quantity: newQty, expectedQuantity: oldQty};
     if (newQty === 0) {
+      changes.push(change);
       continue;
     }
 
-    const resolution = resolveIngredientHistoricalPrice(ing, date, dateEntries, allTransactions);
+    const timing = timings[ing.ingredient_id];
+    const preview = resolveHistoricalUsageRate(ing, date, allTransactions);
+    const needsTiming = preview.status === 'flagged' && preview.needsTiming &&
+      (!oldQty || dateEntries.some(t=>t.ingredient_id===ing.ingredient_id && !t.purchase_timing));
+    if (needsTiming) timingRequired.push(ing);
+    const resolution = needsTiming
+      ? resolveHistoricalUsageRate(ing, date, allTransactions, timing)
+      : resolveIngredientHistoricalPrice(ing, date, dateEntries, allTransactions);
     if (resolution.status === 'flagged' || resolution.rate === null) {
       const reason =
-        resolution.reason ||
+        ('reason' in resolution ? resolution.reason : undefined) ||
         `Original rate for ${ing.name} on ${date} is flagged for review instead of using current price.`;
       errors[ing.ingredient_id] = reason;
       flaggedItems.push({ ingredientId: ing.ingredient_id, name: ing.name, reason });
       continue;
     }
 
+    changes.push({...change, expectedRate:resolution.rate, purchaseTiming:needsTiming ? timing : undefined});
     totalCost += Math.round(newQty * resolution.rate * 100) / 100;
   }
 
   return {
-    items,
+    items, changes, timingRequired,
     hasQuantityChanges,
     totalCost: Math.round(totalCost * 100) / 100,
     errors,

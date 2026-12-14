@@ -336,9 +336,9 @@ await context.route('**/*', async (route) => {
       return json(res);
     }
 
-    if (endpoint === 'update_daily_usage') {
+    if (endpoint === 'patch_daily_usage') {
       const payload = route.request().postDataJSON();
-      rpcCalls.push({ rpc: 'update_daily_usage', ...payload });
+      rpcCalls.push({ rpc: 'patch_daily_usage', ...payload });
       if (failNextBatch) {
         failNextBatch = false;
         return json({ message: 'Simulated transient error', code: 'P0001' }, 400);
@@ -360,7 +360,7 @@ await context.route('**/*', async (route) => {
       for (const item of payload.p_items) {
         newByIng.set(item.ingredient_id, round3((newByIng.get(item.ingredient_id) || 0) + item.quantity));
       }
-      const allIngIds = new Set([...oldByIng.keys(), ...newByIng.keys()]);
+      const allIngIds = new Set(newByIng.keys());
       const affected = new Set<string>();
       const deletedIds: string[] = [];
       const created: any[] = [];

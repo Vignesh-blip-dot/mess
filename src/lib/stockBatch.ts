@@ -5,6 +5,9 @@ export interface BatchItem {
   ingredientId: string;
   quantity: number;
   totalCost?: number;
+  expectedRate?: number;
+  expectedQuantity?: number;
+  purchaseTiming?: import('./dailySheet').PurchaseTiming;
 }
 export interface StockBatch {
   kind: 'purchase' | 'usage';
@@ -43,24 +46,30 @@ export interface SavedDailyRemarks {
 }
 const pendingInMemory = new Map<string, { fingerprint: string; id: string }>();
 
-function groupBatchItems(items: BatchItem[], requireCost: boolean) {
+function groupBatchItems(items: BatchItem[], requireCost: boolean, patch = false) {
   const grouped = new Map<
     string,
-    { ingredient_id: string; quantity: number; total_cost: number }
+    { ingredient_id: string; quantity: number; total_cost: number; expected_rate?: number; expected_quantity?: number; purchase_timing?: string }
   >();
   for (const item of items) {
     if (
       !item.ingredientId ||
       !Number.isFinite(item.quantity) ||
-      item.quantity <= 0 ||
+      item.quantity < 0 || (!patch && item.quantity === 0) ||
+      (patch && (!Number.isFinite(item.expectedQuantity) || item.expectedQuantity! < 0)) ||
       item.quantity !== roundQuantity(item.quantity)
     )
       throw new Error('Enter positive quantities with at most three decimal places.');
     if (requireCost && (!Number.isFinite(item.totalCost) || item.totalCost! < 0))
       throw new Error('Enter a valid total cost for each ingredient.');
     const previous = grouped.get(item.ingredientId);
+    if (previous && (patch || previous.expected_rate !== item.expectedRate || previous.purchase_timing !== item.purchaseTiming))
+      throw new Error('Review duplicate entries for this ingredient.');
     grouped.set(item.ingredientId, {
       ingredient_id: item.ingredientId,
+      ...(item.expectedRate != null && {expected_rate: item.expectedRate}),
+      ...(patch && {expected_quantity: item.expectedQuantity}),
+      ...(item.purchaseTiming && {purchase_timing: item.purchaseTiming}),
       quantity: roundQuantity((previous?.quantity || 0) + item.quantity),
       total_cost: Math.round(((previous?.total_cost || 0) + (item.totalCost || 0)) * 100) / 100,
     });
@@ -163,16 +172,17 @@ export async function saveDailyUsageEdit(
 ): Promise<SavedUsageEdit> {
   if (!identity || !isValidDate(edit.usageDate) || edit.usageDate > localDate())
     throw new Error('Choose a valid date before saving changes.');
+  if (!edit.items.length) throw new Error('Select at least one correction.');
   const payload = {
     p_usage_date: edit.usageDate,
-    p_items: groupBatchItems(edit.items, false),
+    p_items: groupBatchItems(edit.items, false, true),
     p_meal_type: edit.mealType || null,
     p_remarks: edit.remarks?.trim() ? edit.remarks.replace(/\n+$/, '') : null,
     p_reason: edit.reason?.trim() || null,
   };
   return runIdempotentRpc<SavedUsageEdit>(
     client,
-    'update_daily_usage',
+    'patch_daily_usage',
     payload,
     `mess_pending_sheet:${identity}:usage_edit`,
     storage,

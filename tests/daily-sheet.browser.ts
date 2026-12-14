@@ -156,7 +156,7 @@ await context.route('**/*', async (route) => {
       if (payload.p_batch_id) batchReceipts.set(payload.p_batch_id, res);
       return json(res);
     }
-    if (table === 'update_daily_usage') {
+    if (table === 'patch_daily_usage') {
       const payload = route.request().postDataJSON();
       rpcCalls.push(payload);
       if (payload.p_batch_id && batchReceipts.has(payload.p_batch_id)) {
@@ -181,7 +181,7 @@ await context.route('**/*', async (route) => {
       for (const item of payload.p_items) {
         newByIng.set(item.ingredient_id, round3((newByIng.get(item.ingredient_id) || 0) + item.quantity));
       }
-      const allIngIds = new Set([...oldByIng.keys(), ...newByIng.keys()]);
+      const allIngIds = new Set(newByIng.keys());
       const changedIds = new Set<string>();
       const deletedIds: string[] = [];
       const created: any[] = [];

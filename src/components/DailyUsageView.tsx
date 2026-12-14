@@ -1,3 +1,5 @@
+import { DeliveryTiming } from './DeliveryTiming';
+import type { TimingChoices } from '../lib/dailySheet';
 import React, { useEffect, useRef, useState } from 'react';
 import { Printer, RotateCcw, Save } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -27,6 +29,7 @@ export function DailyUsageView() {
     setUnsavedDraft,
     showToast,
   } = useApp();
+  const [timings, setTimings] = useState<TimingChoices>({});
   const [date, setDate] = useState(localDate());
   const [meal, setMeal] = useState<MealType | ''>('');
   const [search, setSearch] = useState('');
@@ -49,7 +52,7 @@ export function DailyUsageView() {
     const qty = summary.quantities[ing.ingredient_id];
     if (qty > 0) savedDrafts[ing.ingredient_id] = quantityToDraft(qty, ing.unit);
   }
-  const activeDrafts = editedDrafts ?? savedDrafts;
+  const activeDrafts = { ...savedDrafts, ...editedDrafts };
   const activeRemarks = editedRemarks ?? savedRemarks;
 
   const evaluation = hasStockEditAccess
@@ -59,9 +62,10 @@ export function DailyUsageView() {
         summary.quantities,
         entries,
         transactions,
-        date,
+        date, timings,
       )
     : {
+        changes: [], timingRequired: [],
         items: Object.entries(summary.quantities)
           .filter(([, qty]) => qty > 0)
           .map(([ingredientId, quantity]) => ({ ingredientId, quantity })),
@@ -89,7 +93,7 @@ export function DailyUsageView() {
 
   const mealTaggedTypes = [...new Set(entries.map((e) => e.meal_type).filter(Boolean))];
   const clearDirty = () => {
-    setEditedDrafts(null);
+    setTimings({}); setEditedDrafts(null);
     setEditedRemarks(null);
     setCorrectionReason('');
   };
@@ -109,8 +113,7 @@ export function DailyUsageView() {
   };
   const handleQuantityChange = (id: string, value: QuantityDraft) => {
     if (submitting) return;
-    const base = editedDrafts ?? savedDrafts;
-    setEditedDrafts({ ...base, [id]: value });
+    setEditedDrafts(prev => ({ ...prev, [id]: value }));
   };
   const handleRemarksChange = (value: string) => {
     if (submitting) return;
@@ -166,7 +169,7 @@ export function DailyUsageView() {
       !meal &&
       mealTaggedTypes.length > 0 &&
       !window.confirm(
-        `This date has entries tagged by meal (${mealTaggedTypes.join(', ')}). Saving in "All meals" mode replaces them as whole-day entries. Continue?`,
+        `This date has entries tagged by meal (${mealTaggedTypes.join(', ')}). Saving in "All meals" mode combines meal entries only for ingredients you change. Continue?`,
       )
     ) {
       return;
@@ -175,7 +178,7 @@ export function DailyUsageView() {
       entries.length > 0 &&
       evaluation.items.length === 0 &&
       !window.confirm(
-        `All usage quantities for ${date}${meal ? ` (${meal})` : ''} are cleared. Remove all saved usage entries for this selection?`,
+        `All usage quantities for ${date}${meal ? ` (${meal})` : ''} are cleared. Remove the cleared quantities?`,
       )
     ) {
       return;
@@ -184,13 +187,13 @@ export function DailyUsageView() {
     setSubmitting('quantities');
     try {
       const success = await updateDailyUsageBatch({
-        items: evaluation.items,
+        items: evaluation.changes,
         usageDate: date,
         mealType: meal,
         reason: correctionReason.trim() || undefined,
       });
       if (success) {
-        setEditedDrafts(null);
+        setTimings({}); setEditedDrafts(null);
         setCorrectionReason('');
       }
     } finally {
@@ -286,6 +289,7 @@ export function DailyUsageView() {
             {evaluation.flaggedItems.map((item) => `${item.name}: ${item.reason}`).join(' · ')}
           </div>
         )}
+        <DeliveryTiming rows={evaluation.timingRequired} values={timings} onChange={setTimings} disabled={!!submitting} />
         <IngredientSheet
           ingredients={allIngredients}
           title={meal ? `${meal[0].toUpperCase() + meal.slice(1)} Usage` : 'Daily Stock Usage'}

@@ -176,6 +176,7 @@ export function normalizeSupabaseTransaction(
     quantity: Number(row.quantity ?? row.qty ?? 0),
     entered_quantity: row.entered_quantity == null ? null : Number(row.entered_quantity),
     entered_unit: row.entered_unit || null,
+    purchase_timing: row.purchase_timing ?? null,
     unit_price: row.unit_price == null ? null : Number(row.unit_price),
     total_cost: Number(row.total_cost ?? row.cost ?? row.amount ?? 0),
     usage_date: resolvedDate.date,
