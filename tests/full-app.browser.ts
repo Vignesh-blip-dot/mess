@@ -541,7 +541,9 @@ await context.route('**/*', async (route) => {
       return json({ user: { id: newProf.id, email: body?.email }, session: null });
     }
     if (endpoint === 'coordinator_access_level') {
-      return json({ message: 'Function not found in fixture', code: 'PGRST202' }, 404);
+      return json(activeProfile.active && assignments.some((a) =>
+        a.user_id === activeProfile.id && a.duty_start_date <= today && today <= a.duty_end_date
+      ) ? 'edit' : 'view');
     }
     if (endpoint === 'stock_handovers') {
       if (stockHandoverResponse) {
@@ -1140,6 +1142,7 @@ try {
   // 10. Manage Coordinators & Create Account (Admin)
   await page.locator('#nav-btn-coordinators').click();
   await page.getByRole('heading', { name: 'Manage Coordinators', exact: true, level: 2 }).waitFor();
+  assert.equal(await page.locator('#designated-editor').count(), 0);
   await page.locator('#assign-user').selectOption(coordProfile.id);
   await page.locator('#assign-start').fill(today);
   await page.locator('#assign-end').fill(today);
@@ -1188,7 +1191,11 @@ try {
   await page.getByRole('heading', { name: 'Daily Stock Usage', exact: true, level: 2 }).waitFor();
   await page.getByText('Your account has view-only access.', { exact: true }).waitFor();
 
-  await applySessionProfile(coordProfile, 'edit');
+  assignments.push({ id: crypto.randomUUID(), user_id: offDutyCoordProfile.id, duty_start_date: today, duty_end_date: today });
+  await applySessionProfile(offDutyCoordProfile);
+  await page.locator('#nav-btn-log-usage').waitFor();
+  await applySessionProfile(coordProfile);
+  await page.locator('#nav-btn-log-usage').waitFor();
   await page.locator('#nav-btn-daily-usage').waitFor();
   assert.equal(await page.locator('#nav-btn-log-purchase').count(), 1);
   assert.equal(await page.locator('#nav-btn-log-usage').count(), 1);

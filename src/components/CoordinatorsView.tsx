@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Calendar, Trash2, Shield, ArrowRight, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { DesignatedEditorPanel } from './DesignatedEditorPanel';
 import { localDate } from '../lib/dailySheet';
 
 export function CoordinatorsView() {
@@ -145,7 +144,6 @@ export function CoordinatorsView() {
         </div>
       </div>
 
-      <DesignatedEditorPanel revision={assignments.length + activeCoordinators.length} />
 
       {/* Active Coordinators Table */}
       <div className="bg-white border border-[#e4e1d8] rounded-xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(17,24,21,0.04)]">
@@ -299,7 +297,7 @@ export function CoordinatorsView() {
             </div>
 
             <p className="text-[11px] text-[#55605b]">
-              Coordinators gain editing rights on Duty Start Date, followed by an automatic 15-day post-duty grace window for finalizing monthly accounts.
+              Assign each coordinator separately. Coordinators with overlapping duty dates have equal editing access.
             </p>
 
             <button
@@ -320,10 +318,10 @@ export function CoordinatorsView() {
               <span className="font-serif text-sm">Duty Rotation Policies</span>
             </div>
             <p className="text-[#55605b] leading-relaxed">
-              Coordinators automatically receive active data entry and log editing privileges for their assigned monthly term starting on the <strong>Duty Start Date</strong>.
+              An active coordinator can edit purchases, usage and remarks during their assigned dates, including the start and end dates.
             </p>
             <p className="text-[#55605b] leading-relaxed">
-              An automated <strong>15-day grace period</strong> follows the conclusion of the duty window to allow reconciling monthly bills and submitting the closing stock register.
+              Coordinators can enter records for their duty dates in the current month through today. Outside their duty period they have view-only access.
             </p>
           </div>
 

@@ -330,7 +330,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // A duty assignment alone never grants editor access. Supabase is authoritative.
+  // Supabase checks the current user and active duty dates.
   const calculateAccessLevel = useCallback(async (userId: string, role: string): Promise<CoordinatorAccessLevel> => {
     if (role === 'admin') return 'edit';
     if (role === 'incharge') return 'view';
@@ -345,12 +345,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return 'view';
   }, []);
 
-  const editorPollId = useRef(0);
+  const accessPollId = useRef(0);
   const refreshCoordinatorAccess = useCallback(async () => {
     if (profile?.role !== 'coordinator' || profile.active === false) return;
-    const generation = ++editorPollId.current;
+    const generation = ++accessPollId.current;
     const level = await calculateAccessLevel(profile.id, profile.role);
-    if (generation === editorPollId.current) setAccessLevel(level);
+    if (generation === accessPollId.current) setAccessLevel(level);
   }, [calculateAccessLevel, profile?.id, profile?.role, profile?.active]);
 
   useEffect(() => {
@@ -361,7 +361,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('online', check);
     document.addEventListener('visibilitychange', check);
     return () => {
-      ++editorPollId.current;
+      ++accessPollId.current;
       window.clearInterval(timer);
       window.removeEventListener('focus', check);
       window.removeEventListener('online', check);
@@ -737,12 +737,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // A newly designated editor may already have the register open on an older stock snapshot.
-  const previousEditorAccess = useRef<CoordinatorAccessLevel>('none');
+  // Refresh stock when a coordinator starts duty with the register open.
+  const previousAccess = useRef<CoordinatorAccessLevel>('none');
   useEffect(() => {
-    const becameEditor = accessLevel === 'edit' && previousEditorAccess.current !== 'edit';
-    previousEditorAccess.current = accessLevel;
-    if (becameEditor && profile?.role === 'coordinator') void refreshDataFromSupabase();
+    const gainedEditAccess = accessLevel === 'edit' && previousAccess.current !== 'edit';
+    previousAccess.current = accessLevel;
+    if (gainedEditAccess && profile?.role === 'coordinator') void refreshDataFromSupabase();
   }, [accessLevel, profile?.role, refreshDataFromSupabase]);
 
   // Initial mount load and Supabase Auth session listener
@@ -775,7 +775,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               email: session.user.email,
             };
             setProfile(fallbackProfile);
-            setAccessLevel('edit');
+            setAccessLevel('view');
           }
         }
       } catch (authErr) {
@@ -866,19 +866,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [calculateAccessLevel, refreshDataFromSupabase]);
 
   const hasStockEditAccess = Boolean(
-    profile?.role === 'admin' ||
-      (profile?.role === 'coordinator' && accessLevel === 'edit')
+    profile?.active !== false && (profile?.role === 'admin' ||
+      (profile?.role === 'coordinator' && accessLevel === 'edit'))
   );
 
-  const hasFullEditAccess = Boolean(
-    profile?.role === 'admin' || (profile?.role === 'coordinator' && accessLevel === 'edit')
-  );
+  const hasFullEditAccess = hasStockEditAccess;
 
   const roleLabel = ((): string => {
     if (!profile) return 'Not signed in';
     if (profile.role === 'admin') return 'Admin';
     if (profile.role === 'incharge') return 'Hostel Incharge';
-    if (accessLevel === 'edit') return 'Coordinator (designated editor)';
+    if (accessLevel === 'edit') return 'Coordinator (on duty)';
     if (accessLevel === 'view') return 'Coordinator (view only)';
     return 'Coordinator (no active access)';
   })();

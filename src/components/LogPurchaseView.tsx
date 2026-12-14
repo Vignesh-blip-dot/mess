@@ -35,7 +35,6 @@ export function LogPurchaseView() {
     logPurchaseBatch,
     setUnsavedDraft,
     hasStockEditAccess,
-    accessLevel,
     showToast,
   } = useApp();
 
@@ -201,10 +200,7 @@ export function LogPurchaseView() {
     }
   };
 
-  const dateHint =
-    accessLevel === 'grace'
-      ? "You're in your 15-day grace window — entries logged here will be recorded with grace-period audit markings."
-      : 'Defaults to today. Coordinators can backdate within their designated duty month.';
+  const dateHint = 'Coordinators can backdate within their assigned dates in the current month.';
 
   const grandTotal = rows.reduce((acc, row) => acc + (parseFloat(row.totalCost) || 0), 0);
 
