@@ -1,3 +1,4 @@
+import { missingReportSources } from '../lib/reportSources';
 import { isTrackedSheetIngredient, localDate, resolveTransactionDate, trackedSheetIngredients } from '../lib/dailySheet';
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
@@ -40,7 +41,14 @@ interface ToastState {
   visible: boolean;
 }
 
+interface ReportData {
+  ingredients: Ingredient[];
+  transactions: StockTransaction[];
+  dailySummaries: Record<string, DailyExpenditureSummary>;
+}
 interface AppContextType {
+  reportData: ReportData | null;
+  reportIssue: string;
   profile: UserProfile | null;
   accessLevel: CoordinatorAccessLevel;
   roleLabel: string;
@@ -258,6 +266,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [profile?.role]
   );
+  const reportRequest = useRef(0);
+  const [reportData, setReportData] = useState<ReportData | null>(null);
+  const [reportIssue, setReportIssue] = useState('Loading report data…');
   const [isSupabaseLive, setIsSupabaseLive] = useState<boolean>(false);
   const [activeSupabaseUrl, setActiveSupabaseUrl] = useState<string>(() => getActiveCredentials().url);
   const [credentialSource, setCredentialSource] = useState<string>(() => getActiveCredentials().source);
@@ -374,6 +385,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // CORE SUPABASE DATA FETCHING
   // =========================================================================
   const refreshDataFromSupabase = useCallback(async () => {
+    const request = ++reportRequest.current;
+    setReportIssue('Loading report data…');
     const client = getSupabase();
     let hasSession = Boolean(sessionStorage.getItem('mess_profile'));
     if (!hasSession) {
@@ -394,6 +407,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     let anySuccess = false;
     let totalCount = 0;
+    let reportTransactions: StockTransaction[] | null = null;
+    let reportSummaries: ReportData['dailySummaries'] | null = null;
     let handoverFetchedInRun = false;
     const creds = getActiveCredentials();
     setActiveSupabaseUrl(creds.url);
@@ -495,6 +510,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .select('*, profiles(name)')
           .order('usage_date', { ascending: false })
           .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
           .range(from, from + CHUNK_SIZE - 1);
 
         if (chunkErr) {
@@ -525,6 +541,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return normalizeSupabaseTransaction(row, ingredientMap[ingId]);
         });
 
+        reportTransactions = mappedTxns;
         if (mappedTxns.length > 0 || creds.source !== 'fallback') {
           setTransactions(mappedTxns);
         }
@@ -534,25 +551,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // 3. Fetch Daily Expenditure Summary (check both table names)
       let summariesData: any[] | null = null;
-      const { data: dExpData, error: dExpErr } = await client
-        .from('daily_expenditure_summary')
-        .select('*')
-        .order('usage_date', { ascending: false });
-
-      if (!dExpErr && dExpData) {
-        summariesData = dExpData;
-        anySuccess = true;
-        totalCount += dExpData.length;
-      } else {
-        const { data: dSumData, error: dSumErr } = await client
-          .from('daily_summaries')
-          .select('*')
-          .order('usage_date', { ascending: false });
-        if (!dSumErr && dSumData) {
-          summariesData = dSumData;
-          anySuccess = true;
-          totalCount += dSumData.length;
+      for (const source of ['daily_expenditure_summary', 'daily_summaries']) {
+        const rows = [];
+        for (let offset = 0; ; offset += CHUNK_SIZE) {
+          const { data, error } = await client.from(source).select('*')
+            .order('usage_date', { ascending: false }).range(offset, offset + CHUNK_SIZE - 1);
+          if (error || !Array.isArray(data)) break;
+          rows.push(...data);
+          if (data.length < CHUNK_SIZE) {
+            summariesData = rows;
+            break;
+          }
         }
+        if (summariesData !== null) break;
       }
 
       if (summariesData) {
@@ -581,8 +592,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           };
         });
 
+        reportSummaries = summaryMap;
         if (Object.keys(summaryMap).length > 0 || creds.source !== 'fallback') {
           setDailySummaries(summaryMap);
+        }
+      }
+
+      if (request === reportRequest.current) {
+        const missing = missingReportSources(
+          tableErr ? null : tableData, viewErr ? null : viewData,
+          reportTransactions !== null, reportSummaries !== null,
+        );
+        if (!missing.length && reportTransactions && reportSummaries) {
+          setReportData({ingredients: Object.values(ingredientMap), transactions: reportTransactions, dailySummaries: reportSummaries});
+          setReportIssue('');
+        } else {
+          setReportIssue('Could not load ' + missing.join(', ') + '. Refresh to view the report.');
         }
       }
 
@@ -728,6 +753,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setIsSupabaseLive(true);
       }
     } catch (err: any) {
+      if (request === reportRequest.current) setReportIssue('Report refresh failed. Please retry.');
       console.warn('Supabase fetch issue:', err);
       if (!handoverFetchedInRun) {
         setStockHandovers([]);
@@ -809,7 +835,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setAssignments([]);
         setAllProfiles([]);
         setUnsavedDrafts({});
-        setIsSupabaseLive(false);
+        reportRequest.current++; setReportData(null); setReportIssue('Loading report data…'); setIsSupabaseLive(false);
         setCurrentPage('dashboard');
         return;
       }
@@ -1247,7 +1273,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAssignments([]);
     setAllProfiles([]);
     setUnsavedDrafts({});
-    setIsSupabaseLive(false);
+    reportRequest.current++; setReportData(null); setReportIssue('Loading report data…'); setIsSupabaseLive(false);
     setCurrentPage('dashboard');
     showToast('Signed out and cleared session data.');
   };
@@ -1828,7 +1854,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createCoordinator,
         deleteCoordinator,
         assignDuty,
-        isSupabaseLive,
+        reportData, reportIssue, isSupabaseLive,
         refreshDataFromSupabase,
         addToast,
         isDatabaseModalOpen,

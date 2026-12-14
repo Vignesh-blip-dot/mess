@@ -1047,3 +1047,7 @@ export function evaluateDailyUsageEdit(
     flaggedItems,
   };
 }
+
+export function conflictingUsageDrafts(original: Record<string, number>, saved: Record<string, number>) {
+  return Object.keys(original).filter(id => original[id] !== (saved[id] ?? 0));
+}

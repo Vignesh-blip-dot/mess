@@ -85,10 +85,15 @@ async function runIdempotentRpc<T>(
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined,
   validate: (data: any) => data is T,
 ): Promise<T> {
-  const fingerprint = JSON.stringify(payload);
+  // The server excludes preview rates from the canonical intent of a save.
+  const fingerprintOf = (value: unknown) =>
+    JSON.stringify(value, (key, field) => key === 'expected_rate' ? undefined : field);
+  const fingerprint = fingerprintOf(payload);
   let pending = pendingInMemory.get(key);
   try {
     pending = JSON.parse(storage?.getItem(key) || 'null') || pending;
+    // Normalize receipts stored by older app versions before comparing them.
+    if (pending) pending = { ...pending, fingerprint: fingerprintOf(JSON.parse(pending.fingerprint)) };
   } catch {
     /* Memory still protects retries if storage is unavailable. */
   }

@@ -21,7 +21,7 @@ import {
 import { downloadMonthlyConsumptionWorkbook } from '../lib/monthlyConsumptionExport';
 
 export function MonthlyReportView() {
-  const { ingredients, transactions, dailySummaries, showToast } = useApp();
+  const { reportData, reportIssue, refreshDataFromSupabase, showToast } = useApp();
 
   const currentMonthStr = localDate().slice(0, 7);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
@@ -30,6 +30,14 @@ export function MonthlyReportView() {
   >('used');
   const [isExportingExcel, setIsExportingExcel] = useState(false);
 
+  if (reportIssue || !reportData) return (
+    <section className="sheet-notice" role="status">
+      <h2>Monthly Report</h2>
+      <p>{reportIssue || 'Report data unavailable.'}</p>
+      <button type="button" onClick={() => void refreshDataFromSupabase()}>Refresh report</button>
+    </section>
+  );
+  const { ingredients, transactions, dailySummaries } = reportData;
   const [year, month] = selectedMonth.split('-').map(Number);
   const monthStart = `${selectedMonth}-01`;
   const lastDay = new Date(year, month, 0).getDate();

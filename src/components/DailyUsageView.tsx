@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext';
 import { IngredientSheet } from './IngredientSheet';
 import {
   aggregateDailyUsage,
+  conflictingUsageDrafts,
   evaluateDailyUsageEdit,
   formatMoney,
   getEffectiveDailyRemarks,
@@ -34,6 +35,7 @@ export function DailyUsageView() {
   const [meal, setMeal] = useState<MealType | ''>('');
   const [search, setSearch] = useState('');
   const [editedDrafts, setEditedDrafts] = useState<Record<string, QuantityDraft> | null>(null);
+  const [originalQuantities, setOriginalQuantities] = useState<Record<string, number>>({});
   const [editedRemarks, setEditedRemarks] = useState<string | null>(null);
   const [correctionReason, setCorrectionReason] = useState('');
   const [submitting, setSubmitting] = useState<'quantities' | 'remarks' | null>(null);
@@ -59,7 +61,7 @@ export function DailyUsageView() {
     ? evaluateDailyUsageEdit(
         tracked,
         activeDrafts,
-        summary.quantities,
+        { ...summary.quantities, ...originalQuantities },
         entries,
         transactions,
         date, timings,
@@ -75,7 +77,11 @@ export function DailyUsageView() {
         flaggedItems: [] as { ingredientId: string; name: string; reason: string }[],
       };
 
-  const errors = evaluation.errors;
+  const errors = { ...evaluation.errors };
+  const conflicts = conflictingUsageDrafts(originalQuantities, summary.quantities);
+  for (const id of conflicts) {
+    errors[id] = 'Saved quantity changed while you were editing. Review the latest quantity.';
+  }
   const hasError = Object.keys(errors).length > 0;
   const hasQuantityEdits = evaluation.hasQuantityChanges || hasError;
   const hasRemarkEdits = editedRemarks !== null && editedRemarks !== savedRemarks;
@@ -93,7 +99,7 @@ export function DailyUsageView() {
 
   const mealTaggedTypes = [...new Set(entries.map((e) => e.meal_type).filter(Boolean))];
   const clearDirty = () => {
-    setTimings({}); setEditedDrafts(null);
+    setOriginalQuantities({}); setTimings({}); setEditedDrafts(null);
     setEditedRemarks(null);
     setCorrectionReason('');
   };
@@ -113,6 +119,7 @@ export function DailyUsageView() {
   };
   const handleQuantityChange = (id: string, value: QuantityDraft) => {
     if (submitting) return;
+    setOriginalQuantities(prev => id in prev ? prev : { ...prev, [id]: summary.quantities[id] ?? 0 });
     setEditedDrafts(prev => ({ ...prev, [id]: value }));
   };
   const handleRemarksChange = (value: string) => {
@@ -193,7 +200,7 @@ export function DailyUsageView() {
         reason: correctionReason.trim() || undefined,
       });
       if (success) {
-        setTimings({}); setEditedDrafts(null);
+        setOriginalQuantities({}); setTimings({}); setEditedDrafts(null);
         setCorrectionReason('');
       }
     } finally {
@@ -289,6 +296,16 @@ export function DailyUsageView() {
             {evaluation.flaggedItems.map((item) => `${item.name}: ${item.reason}`).join(' · ')}
           </div>
         )}
+        {conflicts.map(id => (
+          <div role="alert" className="sheet-notice" key={id}>
+            {tracked.find(ing => ing.ingredient_id === id)?.name ?? id} changed from {originalQuantities[id]} to {summary.quantities[id] ?? 0}.
+            {' '}<button type="button" onClick={() => {
+              setOriginalQuantities(prev => { const next = {...prev}; delete next[id]; return next; });
+              setEditedDrafts(prev => { const next = {...prev}; delete next[id]; return next; });
+              setTimings(prev => { const next = {...prev}; delete next[id]; return next; });
+            }}>Discard this draft and review saved quantity</button>
+          </div>
+        ))}
         <DeliveryTiming rows={evaluation.timingRequired} values={timings} onChange={setTimings} disabled={!!submitting} />
         <IngredientSheet
           ingredients={allIngredients}
