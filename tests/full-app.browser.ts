@@ -469,7 +469,9 @@ await context.route('**/*', async (route) => {
       return json(ingredients);
     }
     if (endpoint === 'ingredient_current_stock') {
-      return json(ingredients.map((i) => ({ ...i, ingredient_id: i.id })));
+      const id = url.searchParams.get('ingredient_id')?.replace(/^eq\./, '');
+      if (id) return json(ingredients.find(i => i.id === id) ?? null);
+      return json(ingredients.map(i => ({ ...i, ingredient_id: i.id })));
     }
     if (endpoint === 'stock_transactions') {
       if (method === 'POST') {
@@ -826,7 +828,7 @@ try {
   assert.equal(oct22CuminUsage.unit_price, 75);
   assert.equal(oct22CuminUsage.total_cost, 150);
 
-  // 6. Direct Stock Adjustment: overflow check, Physical Count = 0 preview, direct Stamp
+  // 6. Stock adjustment preview: overflow and physical count
   await page.locator('#nav-btn-adjustment').click();
   await page.getByRole('heading', { name: 'Stock Adjustment Workbench', exact: true, level: 2 }).waitFor();
   await page.getByRole('button', { name: /Ragi Flour/ }).first().click();
@@ -834,17 +836,14 @@ try {
   assert.equal(await page.getByText(/Skip Request Queue/i).count(), 0);
   await page.getByPlaceholder('0.000', { exact: true }).fill('200');
   assert(await page.getByText(/Cannot deduct more than available stock/).isVisible());
-  assert(await page.getByRole('button', { name: 'Stamp Adjustment', exact: true }).isDisabled());
+  assert.equal(await page.getByRole('button', { name: 'Stamp Adjustment', exact: true }).count(), 0);
   await page.getByRole('button', { name: 'Physical Count', exact: true }).click();
   await page.getByPlaceholder('0.000', { exact: true }).fill('0');
   assert(await page.getByText('0.000').first().isVisible());
   await page.getByRole('button', { name: 'Add Stock', exact: true }).click();
   await page.getByPlaceholder('0.000', { exact: true }).fill('1.5');
-  await page.locator('main select').selectOption('Found in Storage');
-  await page.getByRole('button', { name: 'Stamp Adjustment', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm & Stamp', exact: true }).click();
-  await page.getByText('Stock adjusted: Ragi Flour is now 103.5 kg', { exact: true }).waitFor();
-  assert.equal(ragi.current_stock, 103.5);
+  await page.getByText('103.500', {exact:true}).waitFor();
+  assert.equal(ragi.current_stock, 102);
 
   // 7. Confirm headcount option is removed from navigation and dashboard
   assert.equal(await page.locator('#nav-btn-headcount').count(), 0);
@@ -1133,11 +1132,11 @@ try {
   stockHandoverResponse = null;
   stockHandoversMock = [];
 
-  // 9. Audit Log: verifies EDIT_USAGE + STOCK_ADJUSTMENT + Filters
+  // 9. Audit Log: verifies the correction was logged and a preview created no stock entry
   await page.locator('#nav-btn-audit-log').click();
   await page.getByRole('heading', { name: 'Audit Log', exact: true, level: 2 }).waitFor();
   assert(await page.getByText('EDIT_USAGE').first().isVisible());
-  assert(await page.getByText('STOCK_ADJUSTMENT').first().isVisible());
+  assert.equal(await page.getByText('STOCK_ADJUSTMENT', {exact:true}).count(), 0);
 
   // 10. Manage Coordinators & Create Account (Admin)
   await page.locator('#nav-btn-coordinators').click();
@@ -1259,7 +1258,7 @@ try {
   assert.deepEqual(postSignOutKeys, { local: [], session: [] });
 
   assert.deepEqual(pageErrors, []);
-  console.log('PASS: full-app E2E across all 13 screens, PWA manifest/SW/offline UX, draft-safe update prompt, shared-device sign-out cleanup, OCR modals, editable daily usage, direct stock adjustment, role matrix, and mobile navigation; 0 page errors.');
+  console.log('PASS: full-app E2E across all 13 screens, PWA manifest/SW/offline UX, draft-safe update prompt, shared-device sign-out cleanup, OCR modals, editable daily usage, stock adjustment preview, role matrix, and mobile navigation; 0 page errors.');
 } catch (error) {
   console.error('Full-app E2E failure:', error);
   try {

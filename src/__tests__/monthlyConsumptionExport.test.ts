@@ -9,6 +9,7 @@ import {
 import {
   createMonthlyConsumptionWorkbookBuffer,
   transactionUsageDateIST,
+  usageQuantityInDisplayUnit,
 } from '../lib/monthlyConsumptionExport';
 import type { Ingredient, StockTransaction } from '../types';
 
@@ -426,4 +427,16 @@ describe('monthly consumption .xlsx export', () => {
     expect(decSummary.getRow(64).getCell(4).value).toBeNull();
     expect(decSummary.getRow(64).getCell(5).value).toBe(1140);
   });
+});
+
+it('stops the workbook when a historic package has no known conversion', () => {
+  const ingredient = makeFullTrackedIngredients().find(i => i.name === 'Gram Flour')!;
+  for (const row of [
+    {quantity: -2, ingredients: {unit: 'unweighed sack'}},
+    {quantity: 0, entered_quantity: 2, entered_unit: 'unweighed sack'},
+  ]) {
+    expect(() => usageQuantityInDisplayUnit(
+      {...row, usage_date:'2026-11-25'} as StockTransaction, ingredient,
+    )).toThrow(/Gram Flour on 2026-11-25.*unweighed sack to kg/);
+  }
 });
