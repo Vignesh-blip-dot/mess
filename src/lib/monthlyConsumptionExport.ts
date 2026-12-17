@@ -50,23 +50,20 @@ export function usageQuantityInDisplayUnit(
   txn: StockTransaction,
   targetIngredient: Ingredient,
 ): number {
-  const rawQty = Math.abs(Number(txn.quantity) || 0);
-  if (rawQty > 0) {
-    const sourceUnit = (txn.ingredients?.unit || targetIngredient.unit).trim();
-    if (sourceUnit.toLowerCase() === targetIngredient.unit.trim().toLowerCase()) {
-      return roundQuantity(rawQty);
+  const convert = (quantity: number, unit: string) => {
+    const converted = toBaseQuantity(quantity, unit, targetIngredient);
+    if (converted == null) {
+      throw new Error(
+        `Check the unit for ${targetIngredient.name} on ${transactionUsageDateIST(txn)}. ` +
+        `The export needs a conversion from ${unit} to ${targetIngredient.unit}.`,
+      );
     }
-    const converted = toBaseQuantity(rawQty, sourceUnit, targetIngredient);
-    return converted != null ? roundQuantity(converted) : roundQuantity(rawQty);
-  }
-  if (txn.entered_quantity != null && txn.entered_unit) {
-    const converted = toBaseQuantity(
-      Math.abs(Number(txn.entered_quantity) || 0),
-      txn.entered_unit,
-      targetIngredient,
-    );
-    return converted != null ? roundQuantity(converted) : 0;
-  }
+    return roundQuantity(converted);
+  };
+  const stored = Math.abs(Number(txn.quantity));
+  if (stored > 0) return convert(stored, txn.ingredients?.unit || targetIngredient.unit);
+  if (txn.entered_quantity != null && txn.entered_unit)
+    return convert(Math.abs(Number(txn.entered_quantity)), txn.entered_unit);
   return 0;
 }
 

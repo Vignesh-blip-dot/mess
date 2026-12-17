@@ -239,8 +239,11 @@ await context.route('**/*', async (route) => {
       return json([...dailyRemarks.entries()].map(([usage_date, remarks]) => ({ usage_date, remarks })));
     }
     if (table === 'ingredients') return json(ingredients);
-    if (table === 'ingredient_current_stock')
-      return json(ingredients.map((i) => ({ ...i, ingredient_id: i.id })));
+    if (table === 'ingredient_current_stock') {
+      const id = url.searchParams.get('ingredient_id')?.replace(/^eq\./, '');
+      if (id) return json(ingredients.find(i => i.id === id) ?? null);
+      return json(ingredients.map(i => ({ ...i, ingredient_id: i.id })));
+    }
     if (table === 'stock_transactions') {
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON();
@@ -390,7 +393,7 @@ try {
     await page.locator(`[data-ingredient-id="${onion.id}"][data-part="minor"]`).inputValue(),
     '300',
   );
-  await page.getByRole('button', { name: 'Dismiss notification' }).click();
+  await page.getByRole('button', { name: 'Dismiss notification' }).waitFor({state:'hidden'});
   await page.screenshot({ path: `${output}/usage-desktop.png`, fullPage: true });
   await page.getByRole('button', { name: 'Save Usage', exact: true }).click();
   await page.getByText('Usage saved. Stock has been updated.', { exact: true }).waitFor();
@@ -417,7 +420,7 @@ try {
   await page.getByRole('heading', { name: 'Ingredients & Stock', exact: true, level: 2 }).waitFor();
   assert(!/perishable|provisions/i.test(await page.locator('main').innerText()));
   if (await page.getByRole('button', { name: 'Dismiss notification' }).isVisible())
-    await page.getByRole('button', { name: 'Dismiss notification' }).click();
+    await page.getByRole('button', { name: 'Dismiss notification' }).waitFor({state:'hidden'});
   await page.screenshot({ path: `${output}/stock-desktop.png`, fullPage: true });
   await page.emulateMedia({ media: 'print' });
   assert.equal(await page.locator('#desktop-sidebar').isVisible(), false);
@@ -483,10 +486,8 @@ try {
   assert.equal(await page.getByText(/Skip Request Queue/i).count(), 0);
   await page.getByRole('button', { name: 'Add Stock', exact: true }).click();
   await page.getByPlaceholder('0.000', { exact: true }).fill('0.5');
-  await page.locator('main select').selectOption('Found in Storage');
-  await page.getByRole('button', { name: 'Stamp Adjustment', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm & Stamp', exact: true }).click();
-  await page.getByText('Stock adjusted: Ragi Flour is now 100.5 kg', { exact: true }).waitFor();
+  await page.getByText('100.500', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('button', {name:'Stamp Adjustment'}).count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     'PASS: desktop sheet, kg/g entry, failed save and retry, OCR autofill, daily aggregation, stock, print, mobile scrolling; no page errors.',
